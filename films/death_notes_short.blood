@@ -259,8 +259,8 @@ priv fn build_scene(path: str, plate: Option<bloodshot.VideoPlate>) -> bloodshot
             fps: bloodshot.Fps(30u32)
             scale: bloodshot.BackingScale.Retina2x
             theme: ui.tokens.Theme.Dark
-            shutter_samples: bloodshot.SubSamples(2u8)
-            shutter_deg: bloodshot.ShutterDeg(180u16)
+            shutter_samples: bloodshot.SubSamples(1u8)
+            shutter_deg: bloodshot.ShutterDeg(0u16)
             deep: true
         }
         rig: Rig {

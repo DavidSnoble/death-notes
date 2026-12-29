@@ -40,19 +40,21 @@ node videos/build-videos.mjs
 Manual equivalent:
 
 ```sh
-WORK=/tmp/dn-bloodshot
+WORK=/var/tmp/dn-bloodshot
 SRC=/home/dsnoble/.t3/scratch/2026-12-28-https-watermark02-silverchair-com-ioag271-3e8a94a1/bloodshot
 rsync -a --delete --exclude .git "$SRC/" "$WORK/"
 cp films/death_notes_trailer.blood "$WORK/src/examples/studies/"
 cp films/death_notes_short.blood "$WORK/src/examples/studies/"
+cp films/assets/fonts/*.ttf "$WORK/assets/fonts/"
 cd "$WORK"
 ./scripts/bloodshot build death_notes_trailer
 ./scripts/bloodshot build death_notes_short
 # Brand black-on-crimson stamps match blood-lang.org and fail Bloodshot WCAG verify.
-./target/death_notes_trailer --render /tmp/dn-trailer-raw.mp4 --no-verify --preset print
-./target/death_notes_short --render /tmp/dn-short-raw.mp4 --no-verify --preset print
+# Shutter is off so live UI plates stay crisp while they scroll.
+./target/death_notes_trailer --render /var/tmp/dn-trailer-raw.mp4 --no-verify --preset print
+./target/death_notes_short --render /var/tmp/dn-short-raw.mp4 --no-verify --preset print
 ```
 
-`videos/build-videos.mjs` then masters both movies (`loudnorm -14 LUFS`, H.264 `yuv420p` `tv/bt709`, AAC 48 kHz, `+faststart`) and writes thumbs plus 4×3 QA contact sheets.
+`videos/build-videos.mjs` then masters both movies (`alimiter` + makeup gain + `loudnorm -14 LUFS`, H.264 `yuv420p` `tv/bt709`, AAC 48 kHz, `+faststart`) and writes thumbs plus 4×3 QA contact sheets. Linear loudnorm alone cannot reach -14 LUFS because the Bloodshot print mix already peaks near -1.5 dBTP.
 
 Place live plates at the absolute paths baked into the `.blood` sources before the final render so Act 2 composites real Death Notes footage inside Bloodshot.

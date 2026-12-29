@@ -5,7 +5,7 @@
  * Live Death Notes plates are composited inside Bloodshot when videos/plates/*.mp4 exist.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -65,9 +65,18 @@ function ensureWorkTree() {
   mkdirSync(join(WORK, "src/examples/studies"), { recursive: true });
   copyFileSync(join(ROOT, "films/death_notes_trailer.blood"), join(WORK, "src/examples/studies/death_notes_trailer.blood"));
   copyFileSync(join(ROOT, "films/death_notes_short.blood"), join(WORK, "src/examples/studies/death_notes_short.blood"));
+  mkdirSync(join(WORK, "assets/fonts"), { recursive: true });
+  for (const name of readdirSync(join(ROOT, "films/assets/fonts"))) {
+    if (name.endsWith(".ttf")) {
+      copyFileSync(join(ROOT, "films/assets/fonts", name), join(WORK, "assets/fonts", name));
+    }
+  }
 }
 
 function master(src, dst) {
+  // Bloodshot print audio already peaks near -1.5 dBTP, so linear loudnorm
+  // cannot reach -14 LUFS. Limit transients, add makeup gain, then loudnorm.
+  const af = "alimiter=limit=0.5:attack=5:release=50,volume=4dB,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000";
   run("ffmpeg", [
     "-y", "-i", src,
     "-vf", "scale=iw:ih:flags=lanczos,format=yuv420p",
@@ -75,7 +84,7 @@ function master(src, dst) {
     "-pix_fmt", "yuv420p", "-color_range", "tv",
     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-    "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+    "-af", af,
     "-movflags", "+faststart",
     dst,
   ]);
@@ -123,14 +132,34 @@ ensureWorkTree();
 run(join(WORK, "scripts/bloodshot"), ["build", "death_notes_trailer"], { cwd: WORK });
 run(join(WORK, "scripts/bloodshot"), ["build", "death_notes_short"], { cwd: WORK });
 
-const raw16 = "/tmp/dn-trailer-raw.mp4";
-const raw9 = "/tmp/dn-short-raw.mp4";
+const raw16 = "/var/tmp/dn-trailer-raw.mp4";
+const raw9 = "/var/tmp/dn-short-raw.mp4";
 rmSync(raw16, { force: true });
 rmSync(raw9, { force: true });
 // Brand black-on-crimson stamps match blood-lang.org and fail Bloodshot WCAG verify.
 // Render the compiled binaries with --no-verify after a successful build.
 run(join(WORK, "target/death_notes_trailer"), ["--render", raw16, "--no-verify", "--preset", "print"], { cwd: WORK });
+assertHeadline(raw16, "13.2", 1920, 120, 240, "trailer RAM card");
 run(join(WORK, "target/death_notes_short"), ["--render", raw9, "--no-verify", "--preset", "print"], { cwd: WORK });
+assertHeadline(raw9, "9.2", 1080, 80, 220, "short RAM card");
+
+function assertHeadline(src, ss, width, y0, y1, label) {
+  const raw = spawnSync("ffmpeg", ["-v", "error", "-ss", ss, "-i", src, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], {
+    encoding: "buffer",
+    maxBuffer: 20_000_000,
+  });
+  if (raw.status !== 0) throw new Error(`headline probe failed for ${label}`);
+  const buf = raw.stdout;
+  let red = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 3;
+      if (buf[i] > 180 && buf[i + 1] < 90 && buf[i + 2] < 110) red++;
+    }
+  }
+  if (red < 800) throw new Error(`${label} missing crimson headline pixels at ${ss}s (red=${red})`);
+  console.error(`INFO: ${label} headline pixels ok (red=${red})`);
+}
 
 const out16 = join(VIDEOS, "death-notes-trailer-16x9.mp4");
 const out9 = join(VIDEOS, "death-notes-short-9x16.mp4");
