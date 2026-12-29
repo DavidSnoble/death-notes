@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC_BLOODSHOT =
   "/home/dsnoble/.t3/scratch/2026-12-28-https-watermark02-silverchair-com-ioag271-3e8a94a1/bloodshot";
-const WORK = "/tmp/dn-bloodshot";
+const WORK = "/var/tmp/dn-bloodshot";
 const VIDEOS = join(ROOT, "videos");
 const PLATE_16 = join(VIDEOS, "plates/live-run-16x9.mp4");
 const PLATE_9 = join(VIDEOS, "plates/live-run-9x16.mp4");
