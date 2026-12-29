@@ -35,11 +35,12 @@
  * bt709 so the plate is broadcast-legal instead of washed-out full-range.
  */
 
-import { spawn } from 'node:child_process';
-import { mkdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdirSync, existsSync, statSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -985,6 +986,76 @@ const renderMobileVideo = (browser) =>
     cursorEndFrac: { x: 0.72, y: 0.52 },
   });
 
+/* ---------------------------------------------------------------- manifest */
+
+/**
+ * Write `manifest.json` from what is actually on disk, not from what this run
+ * happened to produce — so `--only=stills` and `--only=video` runs accumulate
+ * into one truthful manifest instead of clobbering each other.
+ */
+function writeManifest({ base, chromium }) {
+  const entries = readdirSync(OUT)
+    .filter((f) => /\.(png|mp4)$/.test(f))
+    .sort();
+  const items = [];
+  for (const f of entries) {
+    const p = resolve(OUT, f);
+    const st = statSync(p);
+    if (!st.size) throw new Error(`zero-byte plate: ${f}`);
+    const probe = JSON.parse(
+      execFileSync(
+        'ffprobe',
+        [
+          '-v', 'error',
+          '-show_entries', 'stream=codec_name,width,height,pix_fmt,color_range,color_space,color_primaries,color_transfer,r_frame_rate,nb_frames',
+          '-show_entries', 'format=duration',
+          '-of', 'json', p,
+        ],
+        { encoding: 'utf8' },
+      ),
+    );
+    const s = probe.streams[0] ?? {};
+    items.push({
+      file: `videos/plates/${f}`,
+      kind: f.endsWith('.mp4') ? 'video' : 'still',
+      bytes: st.size,
+      width: s.width,
+      height: s.height,
+      codec: s.codec_name,
+      pix_fmt: s.pix_fmt,
+      color: f.endsWith('.mp4')
+        ? {
+            range: s.color_range,
+            space: s.color_space,
+            primaries: s.color_primaries,
+            transfer: s.color_transfer,
+          }
+        : undefined,
+      fps: f.endsWith('.mp4') ? s.r_frame_rate : undefined,
+      frames: f.endsWith('.mp4') ? Number(s.nb_frames) : undefined,
+      durationSec: f.endsWith('.mp4') ? Number(Number(probe.format.duration).toFixed(3)) : undefined,
+      sha256_16: createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 16),
+    });
+  }
+  const manifest = {
+    owner: 'deepseek-video-plates',
+    swarm: 'death-notes-2026-12-29',
+    target: `${base} (live deathnotes.service — never restarted by this script)`,
+    chromium,
+    generatedAt: new Date().toISOString(),
+    note:
+      'Every plate is real UI from the live server. Fonts are gated on Anton / OpenMono Kinky / OpenMono Cond ' +
+      'resolving to `loaded` AND rasterising differently from the generic monospace fallback. Mobile plates are ' +
+      'native 360x640@3 = 1080x1920 renders, never cropped 16:9. Videos are H.264 High, yuv420p, tv range, bt709.',
+    plates: items,
+  };
+  writeFileSync(resolve(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  const stills = items.filter((i) => i.kind === 'still').length;
+  const vids = items.filter((i) => i.kind === 'video').length;
+  log(`manifest → videos/plates/manifest.json (${stills} stills, ${vids} videos, all ffprobe-verified)`);
+  return manifest;
+}
+
 /* ------------------------------------------------------------------ main */
 
 async function main() {
@@ -999,27 +1070,17 @@ async function main() {
   const browserVersion = browser.version();
   log(`chromium: ${browserVersion}`);
   const started = Date.now();
-  const stills = [];
-  const videos = [];
   try {
-    if (ONLY === 'all' || ONLY === 'stills') stills.push(...(await captureStills(browser)));
+    if (ONLY === 'all' || ONLY === 'stills') await captureStills(browser);
     if (ONLY === 'all' || ONLY === 'video') {
-      videos.push(await renderDesktopVideo(browser));
-      videos.push(await renderMobileVideo(browser));
+      await renderDesktopVideo(browser);
+      await renderMobileVideo(browser);
     }
   } finally {
     await browser.close();
   }
   log(`\ntotal ${((Date.now() - started) / 1000).toFixed(1)}s`);
-  const manifest = {
-    generatedAt: new Date().toISOString(),
-    base: BASE,
-    chromium: browserVersion,
-    stills: stills.map((s) => ({ ...s, path: s.path.replace(`${ROOT}/`, '') })),
-    videos: videos.map((v) => ({ ...v, path: v.path.replace(`${ROOT}/`, '') })),
-  };
-  writeFileSync(resolve(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2));
-  log(`manifest → videos/plates/manifest.json`);
+  writeManifest({ base: BASE, chromium: browserVersion });
 }
 
 main().catch((e) => {
