@@ -1,0 +1,59 @@
+namespace notebook
+
+priv fn dn_fmt(x: f64, places: u64) -> str {
+    let s = ""
+    let d: u8 = if places > 18 { 18 } else { places.to_u8() }
+    std.text.push_f64(mut s, x, d)
+    s
+}
+
+priv fn dn_fmt2(x: f64) -> str {
+    dn_fmt(x, 2)
+}
+
+priv fn dn_fmt4(x: f64) -> str {
+    dn_fmt(x, 4)
+}
+
+priv fn dn_b64(payload: str) -> str {
+    std.enc.base64_str(std.bytes.of_str(payload), .Standard)
+}
+
+priv fn dn_emit(mime: str, payload: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if payload.contains("\n") {
+        let b64 = dn_b64(payload)
+        let line = "__DN_MIME_B64__:$mime:"
+        line.push(b64)
+        line.push("\n")
+        std.sys.Stdio.write_out(line)?
+    } else {
+        let line = "__DN_MIME__:$mime:"
+        line.push(payload)
+        line.push("\n")
+        std.sys.Stdio.write_out(line)?
+    }
+}
+
+priv fn dn_html(html: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    dn_emit("text/html", html)?
+}
+
+priv fn dn_svg(svg: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    dn_emit("image/svg+xml", svg)?
+}
+
+priv fn dn_md(md: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    dn_emit("text/markdown", md)?
+}
+
+priv fn dn_json(json: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    dn_emit("application/json", json)?
+}
+
+priv fn dn_table(json: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    dn_emit("application/vnd.deathnotes.table+json", json)?
+}
+
+priv fn dn_chart(json: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    dn_emit("application/vnd.deathnotes.chart+json", json)?
+}

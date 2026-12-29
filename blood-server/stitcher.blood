@@ -1,0 +1,397 @@
+namespace deathnotes_server
+
+pub struct ScanState {
+    pub string: u8
+    pub block_string: bool
+}
+
+pub struct BodyLine {
+    pub text: str
+    pub cell_line: u64
+}
+
+pub struct HoistedItem {
+    pub cell_id: str
+    pub lines: Vec<BodyLine>
+}
+
+pub struct CellSplit {
+    pub items: Vec<HoistedItem>
+    pub body: Vec<BodyLine>
+    pub errors: Vec<Diagnostic>
+}
+
+priv fn scan_new() -> ScanState {
+    ScanState { string: 0, block_string: false }
+}
+
+priv fn strip_comment(line: str, mut state: ScanState) -> str {
+    let out = ""
+    let n = line.len()
+    let i: u64 = 0
+    while i < n {
+        let c = line.byte(i)
+        let next = if i + 1 < n { line.byte(i + 1) } else { 0 }
+        if state.block_string {
+            out.push(std.text.from_utf8_lossy([c]))
+            if c == '"' && next == '"' && i + 2 < n && line.byte(i + 2) == '"' {
+                out.push("\"\"")
+                i += 3
+                state.block_string = false
+                continue
+            }
+            i += 1
+            continue
+        }
+        if state.string != 0 {
+            out.push(std.text.from_utf8_lossy([c]))
+            if c == '\\' {
+                if i + 1 < n {
+                    out.push(std.text.from_utf8_lossy([line.byte(i + 1)]))
+                    i += 2
+                    continue
+                }
+            } else if c == state.string {
+                state.string = 0
+            }
+            i += 1
+            continue
+        }
+        if c == '/' && next == '/' { break }
+        if c == '"' && next == '"' && i + 2 < n && line.byte(i + 2) == '"' {
+            state.block_string = true
+            out.push("\"\"\"")
+            i += 3
+            continue
+        }
+        if c == '"' || c == '\'' {
+            state.string = c
+            out.push(std.text.from_utf8_lossy([c]))
+            i += 1
+            continue
+        }
+        out.push(std.text.from_utf8_lossy([c]))
+        i += 1
+    }
+    if state.string == '\'' { state.string = 0 }
+    out
+}
+
+priv fn update_depth(code: str, depth: u64) -> u64 {
+    let d = depth
+    for i in 0..code.len() {
+        let c = code.byte(i)
+        if c == '{' || c == '(' || c == '[' { d += 1 }
+        else if c == '}' || c == ')' || c == ']' {
+            if d > 0 { d -= 1 }
+        }
+    }
+    d
+}
+
+priv fn first_tokens(trimmed: str) -> Vec<str> {
+    let raw = trimmed.split(" ")
+    let out: Vec<str> = []
+    for t in raw {
+        let u = t.trim()
+        if !u.is_empty() { out.push(u) }
+    }
+    // also split tabs
+    if out.len() == 1 && trimmed.contains("\t") {
+        let raw2 = trimmed.split("\t")
+        let out2: Vec<str> = []
+        for t in raw2 {
+            let bits = t.split(" ")
+            for b in bits {
+                let u = b.trim()
+                if !u.is_empty() { out2.push(u) }
+            }
+        }
+        return out2
+    }
+    out
+}
+
+priv fn is_modifier(tok: str) -> bool {
+    tok == "pub" || tok == "priv" || tok == "linear"
+}
+
+priv fn is_item_kw(tok: str) -> bool {
+    tok == "fn" || tok == "struct" || tok == "enum" || tok == "const" || tok == "type" || tok == "trait" || tok == "impl" || tok == "service" || tok == "layer" || tok == "bundle" || tok == "test"
+}
+
+priv fn item_name(tok: str) -> str {
+    let n = tok.len()
+    let i: u64 = 0
+    while i < n {
+        let c = tok.byte(i)
+        if c == '<' || c == '(' { break }
+        i += 1
+    }
+    if i == 0 { "" } else { tok[0..i].clone() }
+}
+
+pub struct ItemInfo {
+    pub kind: str
+    pub keyword: str
+    pub name: str
+}
+
+priv fn classify_top_level(trimmed: str) -> ItemInfo {
+    if trimmed.is_empty() { return ItemInfo { kind: "empty", keyword: "", name: "" } }
+    if trimmed.starts_with("@") { return ItemInfo { kind: "attr", keyword: "", name: "" } }
+    if trimmed.starts_with("namespace") {
+        let rest = if trimmed.len() > 9 { trimmed[9..trimmed.len()] } else { "" }
+        if rest.is_empty() || rest.byte(0) == ' ' || rest.byte(0) == '\t' {
+            return ItemInfo { kind: "namespace", keyword: "", name: "" }
+        }
+    }
+    let tokens = first_tokens(trimmed)
+    let i: u64 = 0
+    while i < tokens.len() && is_modifier(tokens[i]) { i += 1 }
+    if i < tokens.len() && is_item_kw(tokens[i]) {
+        let name = if i + 1 < tokens.len() { item_name(tokens[i + 1]) } else { "" }
+        return ItemInfo { kind: "item", keyword: tokens[i].clone(), name }
+    }
+    ItemInfo { kind: "stmt", keyword: "", name: "" }
+}
+
+priv fn split_lines(source: str) -> Vec<str> {
+    let raw = source.split("\n")
+    if raw.len() > 0 && raw[raw.len() - 1].is_empty() {
+        raw.slice(0, raw.len() - 1)
+    } else {
+        raw
+    }
+}
+
+priv fn split_cell(cell: CellIn) -> CellSplit {
+    let raw_lines = split_lines(cell.source)
+    let items: Vec<HoistedItem> = []
+    let body: Vec<BodyLine> = []
+    let errors: Vec<Diagnostic> = []
+    let state = scan_new()
+    let depth: u64 = 0
+    let pending: Vec<BodyLine> = []
+    let i: u64 = 0
+    while i < raw_lines.len() {
+        let line = raw_lines[i].clone()
+        let cell_line = i + 1
+        let at_top = depth == 0 && !state.block_string && state.string == 0
+        let trimmed = line.trim()
+        let probe = scan_new()
+        probe.string = state.string
+        probe.block_string = state.block_string
+        let code = strip_comment(line, mut probe)
+        let next_depth = update_depth(code, depth)
+
+        if at_top {
+            let info = classify_top_level(trimmed)
+            if info.kind == "empty" {
+                if pending.len() > 0 { pending.push(BodyLine { text: line.clone(), cell_line }) }
+                else { body.push(BodyLine { text: line.clone(), cell_line }) }
+                state.string = 0
+                let _ = strip_comment(line, mut state)
+                depth = next_depth
+                i += 1
+                continue
+            }
+            if info.kind == "attr" {
+                pending.push(BodyLine { text: line.clone(), cell_line })
+                let _ = strip_comment(line, mut state)
+                depth = next_depth
+                i += 1
+                continue
+            }
+            if info.kind == "namespace" {
+                errors.push(Diagnostic {
+                    severity: "warning",
+                    code: "stripped_namespace",
+                    cell_id: cell.id.clone(),
+                    has_cell: true,
+                    line: cell_line,
+                    column: 1,
+                    message: "Ignored namespace declaration — Death Notes stitches every cell into namespace notebook.",
+                    rendered: "warning: stripped namespace",
+                })
+                pending.clear()
+                let _ = strip_comment(line, mut state)
+                depth = next_depth
+                i += 1
+                continue
+            }
+            if info.kind == "item" {
+                if info.keyword == "fn" && info.name == "main" {
+                    errors.push(Diagnostic {
+                        severity: "error",
+                        code: "reserved_main",
+                        cell_id: cell.id.clone(),
+                        has_cell: true,
+                        line: cell_line,
+                        column: 1,
+                        message: "Do not define fn main() in a notebook cell — Death Notes synthesizes main() automatically.",
+                        rendered: "error: reserved_main",
+                    })
+                }
+                let chunk: Vec<BodyLine> = []
+                for p in pending { chunk.push(p.clone()) }
+                pending.clear()
+                let saw_brace = false
+                let item_depth: u64 = 0
+                let item_state = scan_new()
+                while i < raw_lines.len() {
+                    let item_line = raw_lines[i].clone()
+                    let item_cell_line = i + 1
+                    chunk.push(BodyLine { text: item_line.clone(), cell_line: item_cell_line })
+                    let item_code = strip_comment(item_line, mut item_state)
+                    if item_code.contains("{") { saw_brace = true }
+                    item_depth = update_depth(item_code, item_depth)
+                    i += 1
+                    if saw_brace && item_depth == 0 && !item_state.block_string { break }
+                    if !saw_brace && item_depth == 0 && !item_state.block_string {
+                        let look = if i < raw_lines.len() { raw_lines[i].trim() } else { "" }
+                        if !look.starts_with(".") && !look.starts_with("{") { break }
+                    }
+                }
+                items.push(HoistedItem { cell_id: cell.id.clone(), lines: chunk })
+                depth = 0
+                state.string = 0
+                state.block_string = false
+                continue
+            }
+            if pending.len() > 0 {
+                for attr in pending { body.push(attr.clone()) }
+                pending.clear()
+            }
+        }
+
+        body.push(BodyLine { text: line.clone(), cell_line })
+        let _ = strip_comment(line, mut state)
+        depth = next_depth
+        i += 1
+    }
+    if pending.len() > 0 {
+        for attr in pending { body.push(attr.clone()) }
+    }
+    CellSplit { items, body, errors }
+}
+
+priv fn select_cells(cells: Vec<CellIn>, mode: str, target: str) -> Vec<CellIn> {
+    let code: Vec<CellIn> = []
+    for c in cells {
+        if c.kind == "code" { code.push(c.clone()) }
+    }
+    if mode.is_empty() || mode == "all" || target.is_empty() { return code }
+    let idx: i64 = -1
+    for i in 0..cells.len() {
+        if cells[i].id == target { idx = i.to_i64() }
+    }
+    if idx < 0 { return code }
+    let end = if mode == "above" { idx.to_u64() } else { idx.to_u64() + 1 }
+    let out: Vec<CellIn> = []
+    for i in 0..end {
+        if i < cells.len() && cells[i].kind == "code" { out.push(cells[i].clone()) }
+    }
+    out
+}
+
+priv fn emit_line(mut lines: Vec<str>, mut line_map: Map<u64, LineMapEntry>, text: str, cell_id: str, cell_line: u64, kind: str, map: bool) {
+    lines.push(text.clone())
+    if map {
+        line_map.insert(lines.len(), LineMapEntry { cell_id: cell_id.clone(), cell_line, kind: kind.clone() })
+    }
+}
+
+pub fn hash_sources(package_blood: str, dn_blood: str, main_blood: str) -> str {
+    let buf = "blood-"
+    buf.push(BLOOD_VERSION)
+    buf.push("\n--dev\n")
+    buf.push(package_blood)
+    buf.push(dn_blood)
+    buf.push(main_blood)
+    let digest = std.crypto.sha256(std.bytes.of_str(buf))
+    std.enc.hex_str(digest)
+}
+
+pub fn stitch_notebook(cells: Vec<CellIn>, prelude_source: str, mode: str, target: str) -> Stitch {
+    let selected = select_cells(cells, mode, target)
+    let errors: Vec<Diagnostic> = []
+    let hoisted: Vec<HoistedItem> = []
+    let bodies: Vec<(str, Vec<BodyLine>)> = []
+    let cell_ids: Vec<str> = []
+    for cell in selected {
+        cell_ids.push(cell.id.clone())
+        let split = split_cell(cell)
+        for e in split.errors { errors.push(e.clone()) }
+        for it in split.items { hoisted.push(it.clone()) }
+        bodies.push((cell.id.clone(), split.body))
+    }
+
+    let lines: Vec<str> = []
+    let line_map: Map<u64, LineMapEntry> = Map.new()
+    emit_line(mut lines, mut line_map, "namespace notebook", "", 0, "marker", false)
+    emit_line(mut lines, mut line_map, "", "", 0, "marker", false)
+
+    for item in hoisted {
+        let marker = "// @dnb-cell:"
+        marker.push(item.cell_id)
+        let first_line = if item.lines.len() > 0 { item.lines[0].cell_line } else { 1 }
+        emit_line(mut lines, mut line_map, marker, item.cell_id.clone(), first_line, "marker", true)
+        for ln in item.lines {
+            emit_line(mut lines, mut line_map, ln.text.clone(), item.cell_id.clone(), ln.cell_line, "item", true)
+        }
+        let last_line = if item.lines.len() > 0 { item.lines[item.lines.len() - 1].cell_line } else { 1 }
+        emit_line(mut lines, mut line_map, "", item.cell_id.clone(), last_line, "marker", true)
+    }
+
+    emit_line(mut lines, mut line_map, "pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {", "", 0, "marker", false)
+
+    for block in bodies {
+        let marker = "    // @dnb-cell:"
+        marker.push(block.0)
+        emit_line(mut lines, mut line_map, marker, block.0.clone(), 1, "marker", true)
+        let start = "    std.sys.Stdio.write_out(\"__DN_CELL_START_"
+        start.push(block.0)
+        start.push("__\\n\")?")
+        emit_line(mut lines, mut line_map, start, block.0.clone(), 1, "marker", true)
+        for ln in block.1 {
+            let text = if ln.text.is_empty() { "" } else {
+                let indented = "    "
+                indented.push(ln.text)
+                indented
+            }
+            emit_line(mut lines, mut line_map, text, block.0.clone(), ln.cell_line, "stmt", true)
+        }
+        let end = "    std.sys.Stdio.write_out(\"__DN_CELL_END_"
+        end.push(block.0)
+        end.push("__\\n\")?")
+        let end_line = if block.1.len() == 0 { 1 } else { block.1.len() }
+        emit_line(mut lines, mut line_map, end, block.0.clone(), end_line, "marker", true)
+    }
+
+    emit_line(mut lines, mut line_map, "    0", "", 0, "marker", false)
+    emit_line(mut lines, mut line_map, "}", "", 0, "marker", false)
+
+    let main_blood = std.text.join(lines, "\n")
+    main_blood.push("\n")
+    let dn_blood = if prelude_source.ends_with("\n") { prelude_source.clone() } else {
+        let d = prelude_source.clone()
+        d.push("\n")
+        d
+    }
+    let sha = hash_sources(PACKAGE_BLOOD, dn_blood, main_blood)
+    let fatal = false
+    for e in errors {
+        if e.severity == "error" { fatal = true }
+    }
+    Stitch {
+        package_blood: PACKAGE_BLOOD,
+        dn_blood,
+        main_blood,
+        line_map,
+        cell_ids,
+        sha256: sha,
+        errors,
+        ok: !fatal,
+    }
+}

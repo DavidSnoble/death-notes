@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deathnotes.dsnoble.com/schema/dnb-1.json",
+  "title": "Death Notes notebook",
+  "description": "Normative schema for Death Notes notebook documents (.dnb.json, schemaVersion 1). A Death Notes notebook is an ordered list of Markdown and Blood code cells. Code cells are stitched cumulatively by the kernel and executed inside a two-phase bwrap sandbox. See https://deathnotes.dsnoble.com and https://blood-lang.org.",
+  "$comment": "Constraints that JSON Schema cannot express, and that readers MUST enforce: (1) cell ids are unique within a notebook; (2) exactly one cell may not declare `fn main` — the kernel synthesizes `pub fn main` and a user-declared main is a cell-local error; (3) metadata.slug is unique within a curated catalog; (4) readers reject schemaVersion > 1 with an explicit error rather than silently degrading; (5) writers omit keys at their default (outputs: [], executionCount: null, durationMs: null, status: \"idle\", empty tags) and serialize source as one JSON string, never a string array.",
+  "type": "object",
+  "required": ["schemaVersion", "kind", "metadata", "cells"],
+  "additionalProperties": true,
+  "properties": {
+    "schemaVersion": {
+      "const": 1,
+      "description": "Document format version. Bump only for breaking changes."
+    },
+    "kind": {
+      "const": "deathnote",
+      "description": "Document discriminator. Distinguishes a notebook from arbitrary JSON that happens to parse."
+    },
+    "metadata": { "$ref": "#/$defs/metadata" },
+    "cells": {
+      "type": "array",
+      "description": "Ordered cells. Execution order is array order; a cell may reference definitions from earlier cells only.",
+      "minItems": 1,
+      "maxItems": 512,
+      "items": { "$ref": "#/$defs/cell" }
+    }
+  },
+  "$defs": {
+    "slug": {
+      "type": "string",
+      "description": "URL-safe identifier, lowercase ASCII, hyphen-separated. Also the :slug path parameter of GET /api/notebooks/:slug and the filename stem of the curated .dnb.json.",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "cellId": {
+      "type": "string",
+      "description": "Stable cell identity, minted once on create and preserved across edits, reorders, imports, and exports. The kernel uses it to bracket stdout with __DN_CELL_START_<id>__ / __DN_CELL_END_<id>__ sentinels, so it must match the C-identifier-safe alphabet.",
+      "pattern": "^c_[a-z0-9]{8,16}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "description": "ISO-8601 instant in UTC with a trailing Z.",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$"
+    },
+    "cellStatus": {
+      "type": "string",
+      "description": "Runtime state of a code cell. Persisted only in session-mode exports; source-mode exports omit it.",
+      "enum": ["idle", "queued", "running", "ok", "error", "cancelled"]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Human-facing notebook metadata. Rendered in the sidebar catalog and used to build share links.",
+      "required": ["title", "slug", "description", "author", "bloodVersion", "createdAt"],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Display title. Single line; Markdown is not rendered here.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "slug": { "$ref": "#/$defs/slug" },
+        "description": {
+          "type": "string",
+          "description": "One sentence for the catalog. May be empty.",
+          "maxLength": 280
+        },
+        "author": {
+          "type": "string",
+          "description": "Attribution string. May be empty.",
+          "maxLength": 120
+        },
+        "tags": {
+          "type": "array",
+          "description": "Lowercase, hyphenated, unique. Used for catalog filtering.",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "uniqueItems": true,
+          "maxItems": 12
+        },
+        "bloodVersion": {
+          "type": "string",
+          "description": "Blood compiler version the notebook was authored and verified against, e.g. \"0.0.26\".",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "createdAt": { "$ref": "#/$defs/timestamp" },
+        "updatedAt": {
+          "allOf": [{ "$ref": "#/$defs/timestamp" }],
+          "description": "Set by the writer on every save."
+        },
+        "extra": {
+          "type": "object",
+          "description": "Forward-compatibility bucket: unknown top-level keys encountered on import are preserved here so a round-trip does not lose data.",
+          "additionalProperties": true
+        }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "description": "One notebook cell. Markdown cells carry prose; code cells carry Blood 0.0.26 source that is stitched into the cumulative program.",
+      "required": ["id", "type", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/cellId" },
+        "type": {
+          "type": "string",
+          "enum": ["code", "markdown"],
+          "description": "No raw cells in schemaVersion 1."
+        },
+        "source": {
+          "type": "string",
+          "description": "Cell body. One JSON string, never an array of lines. For type=markdown this is GitHub-flavored Markdown with raw HTML disabled. For type=code this is Blood source that must not declare `fn main`.",
+          "maxLength": 65536
+        },
+        "outputs": {
+          "type": "array",
+          "description": "Outputs from the last run. Omitted in source mode; present in session mode. Code cells only.",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/output" }
+        },
+        "executionCount": {
+          "type": ["integer", "null"],
+          "description": "Jupyter-style prompt number. null means never executed in this session.",
+          "minimum": 1
+        },
+        "durationMs": {
+          "type": ["integer", "null"],
+          "description": "Wall time of the last compile+run, in milliseconds.",
+          "minimum": 0
+        },
+        "status": {
+          "allOf": [{ "$ref": "#/$defs/cellStatus" }],
+          "description": "Defaults to \"idle\" when absent."
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "Markdown cells never execute, so they never carry runtime fields.",
+          "if": {
+            "properties": { "type": { "const": "markdown" } },
+            "required": ["type"]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                { "required": ["outputs"] },
+                { "required": ["executionCount"] },
+                { "required": ["durationMs"] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "output": {
+      "type": "object",
+      "description": "A MIME bundle plus the output kind that produced it. Exactly one of the known MIME keys is expected; unknown MIME keys are permitted and fall back to text/plain in the renderer.",
+      "required": ["outputType", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "outputType": {
+          "type": "string",
+          "enum": ["stream", "stderr", "diagnostic", "display", "error"]
+        },
+        "data": {
+          "type": "object",
+          "description": "MIME bundle. text/plain is the universal fallback and SHOULD always be present.",
+          "additionalProperties": true,
+          "properties": {
+            "text/plain": { "type": "string" },
+            "text/stderr": { "type": "string" },
+            "text/html": {
+              "type": "string",
+              "description": "Sanitized before insertion. No script, iframe, object, or event-handler attributes survive."
+            },
+            "text/markdown": {
+              "type": "string",
+              "description": "Rendered with raw HTML disabled."
+            },
+            "image/svg+xml": {
+              "type": "string",
+              "description": "Inline SVG. Script elements, foreignObject, and external href are stripped."
+            },
+            "application/json": {
+              "description": "Any JSON value. Pretty-printed as a fallback view."
+            },
+            "application/vnd.deathnotes.diagnostic+json": { "$ref": "#/$defs/diagnostic" },
+            "application/vnd.deathnotes.table+json": { "$ref": "#/$defs/tableSpec" },
+            "application/vnd.deathnotes.chart+json": { "$ref": "#/$defs/chartSpec" }
+          }
+        }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "description": "A compiler or runtime diagnostic already mapped back to cell-local coordinates. Line and column are 1-based and relative to the cell, never to the stitched file.",
+      "required": ["severity", "code", "message", "line", "column"],
+      "additionalProperties": false,
+      "properties": {
+        "severity": { "type": "string", "enum": ["error", "warning"] },
+        "code": {
+          "type": "string",
+          "description": "Stable Blood diagnostic code, e.g. type_mismatch, unbound_name, syntax_error, dot_call, invalid_operator, old_syntax, unhandled_failure.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "message": { "type": "string", "minLength": 1 },
+        "cellId": {
+          "anyOf": [{ "$ref": "#/$defs/cellId" }, { "type": "null" }],
+          "description": "null only when the diagnostic cannot be attributed to a single cell."
+        },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 },
+        "endColumn": { "type": "integer", "minimum": 1 },
+        "rendered": {
+          "type": "string",
+          "description": "The compiler's original rendered text, kept verbatim for copy and bug reports."
+        }
+      }
+    },
+    "tableSpec": {
+      "type": "object",
+      "description": "Tabular display payload emitted on the __DN_MIME__ wire as application/vnd.deathnotes.table+json. Rows may be objects keyed by column key, or positional arrays matching the column order; both forms are normative.",
+      "required": ["columns", "rows"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string" },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              {
+                "type": "object",
+                "required": ["key", "label"],
+                "additionalProperties": false,
+                "properties": {
+                  "key": { "type": "string", "minLength": 1 },
+                  "label": { "type": "string", "minLength": 1 },
+                  "type": {
+                    "type": "string",
+                    "description": "Blood type name of the column, used for alignment and formatting hints.",
+                    "examples": ["u64", "i64", "f64", "str", "bool"]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "rows": {
+          "type": "array",
+          "description": "Row payloads. Curated notebooks must emit at least one row; the renderer caps display at 500 rows.",
+          "maxItems": 100000,
+          "items": {
+            "oneOf": [
+              { "type": "object", "additionalProperties": true },
+              { "type": "array", "items": { "type": ["string", "number", "boolean", "null"] } }
+            ]
+          }
+        }
+      }
+    },
+    "chartSpec": {
+      "type": "object",
+      "description": "Chart display payload emitted on the __DN_MIME__ wire as application/vnd.deathnotes.chart+json. Rendered as inline SVG from design tokens; no canvas, no external chart library.",
+      "required": ["kind", "series"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string", "enum": ["scatter", "line", "bar"] },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "xLabel": { "type": "string" },
+        "yLabel": { "type": "string" },
+        "x": {
+          "type": "array",
+          "description": "Legacy shared x-domain. When present, series may supply y values only.",
+          "items": { "type": "number" },
+          "minItems": 1
+        },
+        "refLineY": {
+          "type": "object",
+          "description": "Optional horizontal reference line, e.g. the true value of pi.",
+          "required": ["value"],
+          "additionalProperties": false,
+          "properties": {
+            "value": { "type": "number" },
+            "label": { "type": "string" }
+          }
+        },
+        "series": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "style": { "type": "string", "enum": ["points", "line", "dashed", "bar"] },
+              "color": {
+                "type": "string",
+                "enum": ["accent", "muted", "ink"],
+                "description": "Design-token slot. Arbitrary colors are not accepted; the palette is the blood-lang.org token set."
+              },
+              "points": {
+                "type": "array",
+                "description": "Explicit [x, y] pairs. Either points or y is required per series.",
+                "items": {
+                  "type": "array",
+                  "items": { "type": "number" },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "minItems": 1
+              },
+              "y": {
+                "type": "array",
+                "description": "Legacy y-only values, paired with the chart-level x array.",
+                "items": { "type": "number" },
+                "minItems": 1
+              }
+            },
+            "anyOf": [{ "required": ["points"] }, { "required": ["y"] }]
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schemaVersion": 1,
+      "kind": "deathnote",
+      "metadata": {
+        "title": "Hello Blood",
+        "slug": "hello-blood",
+        "description": "Write a line to stdout.",
+        "author": "Death Notes",
+        "tags": ["intro"],
+        "bloodVersion": "0.0.26",
+        "createdAt": "2026-12-29T21:00:00Z"
+      },
+      "cells": [
+        {
+          "id": "c_hello001",
+          "type": "markdown",
+          "source": "# Hello Blood\n\nRun the next cell with **Shift+Enter**."
+        },
+        {
+          "id": "c_hello002",
+          "type": "code",
+          "source": "std.sys.Stdio.write_out(\"hello from blood 0.0.26\\n\")?\n"
+        }
+      ]
+    }
+  ]
+}

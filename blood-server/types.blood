@@ -1,0 +1,125 @@
+namespace deathnotes_server
+
+pub const BLOOD_VERSION: str = "0.0.26"
+pub const MAX_OUTPUT: u64 = 262144
+pub const MAX_CELLS: u64 = 64
+pub const MAX_SOURCE_BYTES: u64 = 65536
+pub const DEFAULT_TIMEOUT_MS: u64 = 10000
+pub const MAX_TIMEOUT_MS: u64 = 60000
+pub const JOB_TTL_MS: u64 = 300000
+pub const RATE_LIMIT: u64 = 30
+pub const RATE_WINDOW_MS: u64 = 60000
+pub const PACKAGE_BLOOD: str = "Package {\n    name: \"nb\"\n    version: \"0.1.0\"\n    entry: \"notebook.main\"\n    caps: [.Stdio]\n}\n"
+
+pub struct Cfg {
+    pub port: u16
+    pub site_root: str
+    pub notebooks_dir: str
+    pub cache_dir: str
+    pub compiler_db: str
+    pub blood_home: str
+    pub prelude_path: str
+}
+
+pub struct LineMapEntry {
+    pub cell_id: str
+    pub cell_line: u64
+    pub kind: str
+}
+
+pub struct Diagnostic {
+    pub severity: str
+    pub code: str
+    pub message: str
+    pub cell_id: str
+    pub has_cell: bool
+    pub line: u64
+    pub column: u64
+    pub rendered: str
+}
+
+pub struct CellIn {
+    pub id: str
+    pub kind: str
+    pub source: str
+}
+
+pub struct Stitch {
+    pub package_blood: str
+    pub dn_blood: str
+    pub main_blood: str
+    pub line_map: Map<u64, LineMapEntry>
+    pub cell_ids: Vec<str>
+    pub sha256: str
+    pub errors: Vec<Diagnostic>
+    pub ok: bool
+}
+
+pub struct DisplayHit {
+    pub mime: str
+    pub payload: str
+}
+
+pub struct ParsedCell {
+    pub cell_id: str
+    pub stdout: str
+    pub displays: Vec<DisplayHit>
+}
+
+pub struct ParsedStdout {
+    pub cells: Map<str, ParsedCell>
+    pub order: Vec<str>
+}
+
+pub struct CellResult {
+    pub cell_id: str
+    pub status: str
+    pub stdout: str
+    pub stderr: str
+    pub duration_ms: u64
+    pub outputs_json: str
+    pub diagnostics: Vec<Diagnostic>
+}
+
+pub struct RunResult {
+    pub ok: bool
+    pub status: str
+    pub diagnostics: Vec<Diagnostic>
+    pub cell_results: Vec<CellResult>
+    pub compile_ms: u64
+    pub run_ms: u64
+    pub cached: bool
+    pub error: str
+}
+
+pub struct RateBucket {
+    pub start_ms: u64
+    pub count: u64
+}
+
+pub struct Session {
+    pub session_id: str
+    pub running: str
+    pub exec_count: u64
+}
+
+pub struct Job {
+    pub job_id: str
+    pub session_id: str
+    pub status: str
+    pub sse: str
+    pub event_id: u64
+    pub finished: bool
+    pub finished_at_ms: u64
+    pub cancelled: bool
+    pub result: RunResult
+}
+
+pub struct KernelState {
+    pub cfg: Cfg
+    pub prelude: str
+    pub jobs: Map<str, Job>
+    pub sessions: Map<str, Session>
+    pub rate: Map<str, RateBucket>
+    pub busy: bool
+}

@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "kind": "deathnote",
+  "metadata": {
+    "title": "Blood 0.0.26 Language Tour",
+    "slug": "tour",
+    "description": "A short playground tour of Blood 0.0.26: Stdio, mutation, strings, Vec, structs, enums, Option, failures, services, and rich Death Notes output.",
+    "author": "Death Notes",
+    "tags": [
+      "intro",
+      "syntax",
+      "playground"
+    ],
+    "bloodVersion": "0.0.26",
+    "createdAt": "2026-12-29T21:00:00Z",
+    "updatedAt": "2026-12-29T21:00:00Z"
+  },
+  "cells": [
+    {
+      "id": "c_tourmd01",
+      "type": "markdown",
+      "source": "# Blood 0.0.26 Language Tour\n\nA short walkthrough of the surface Death Notes actually compiles. There is no `print`. Stdio is a service. `let` is mutable. Effects are `service` / `layer` / `provide`.\n\nRun each cell with Shift+Enter. The last code cell is a scratchpad.\n\nLanguage docs: [blood-lang.org](https://blood-lang.org)\n"
+    },
+    {
+      "id": "c_tourio02",
+      "type": "code",
+      "source": "std.sys.Stdio.write_out(\"hello from blood 0.0.26\\n\")?\nlet n: u64 = 0\nn += 1\nlet x: f64 = 3.0\nlet y = n.to_f64()\nstd.sys.Stdio.write_out(\"n=$n x=$x y=$y  // let is mutable; write let, never let mut\\n\")?\n"
+    },
+    {
+      "id": "c_tourstr03",
+      "type": "code",
+      "source": "let name = \"Death Notes\"\nstd.sys.Stdio.write_out(\"hello $name\\n\")?\nlet price: f64 = 342.186\nlet pretty = dn_fmt2(price)\nstd.sys.Stdio.write_out(\"formatted $pretty  // bind fmt results before interpolating\\n\")?\nlet built = \"acc=\"\nbuilt.push(pretty)\nbuilt.push(\"\\n\")\nstd.sys.Stdio.write_out(built)?\n"
+    },
+    {
+      "id": "c_tourvec4",
+      "type": "code",
+      "source": "let xs: Vec<f64> = [1.0, 2.5, 3.0]\nxs.push(4.5)\nlet sum: f64 = 0.0\nfor x in xs { sum += x }\nlet mean = dn_fmt2(sum / xs.len().to_f64())\nstd.sys.Stdio.write_out(\"len=${xs.len()} first=${xs[0]} mean=$mean\\n\")?\n"
+    },
+    {
+      "id": "c_tourst05",
+      "type": "code",
+      "source": "@derive(Copy, Show)\npub struct Point { x: f64, y: f64 }\n\nlet p = Point { x: 1.0, y: 2.0 }\nlet q = Point { x: p.x + 1.0, ..p }\nstd.sys.Stdio.write_out(\"p=$p q=$q\\n\")?\n"
+    },
+    {
+      "id": "c_touren06",
+      "type": "code",
+      "source": "@derive(Copy, Show)\npub enum Fit {\n    Ols\n    Gd { lr: f64, epochs: u64 }\n}\n\nlet fit: Fit = .Gd { lr: 0.08, epochs: 600 }\nmatch fit {\n    .Ols => std.sys.Stdio.write_out(\"closed form\\n\")?\n    .Gd { lr, epochs } => {\n        let lrs = dn_fmt2(lr)\n        std.sys.Stdio.write_out(\"gd lr=$lrs epochs=$epochs\\n\")?\n    }\n}\n\nlet maybe: Option<u64> = .Some(7)\nlet fallback = maybe ?? 0\nstd.sys.Stdio.write_out(\"option=$fallback\\n\")?\nif maybe is .Some(v) {\n    std.sys.Stdio.write_out(\"some=$v\\n\")?\n}\n"
+    },
+    {
+      "id": "c_tourfl07",
+      "type": "code",
+      "source": "@derive(Copy, Show)\npub struct TooBig { n: u64 }\n\npriv fn checked(n: u64) -> u64 fails { TooBig } {\n    if n > 100 { fail TooBig { n } } else { n * 2 }\n}\n\nlet ok = try { checked(5)? } catch { TooBig { n } => n }\nlet bad = try { checked(500)? } catch { TooBig { n } => n }\nstd.sys.Stdio.write_out(\"checked ok=$ok recovered=$bad\\n\")?\n"
+    },
+    {
+      "id": "c_toursv08",
+      "type": "code",
+      "source": "pub service Greeter default Greeter.Plain {\n    fn greet(name: str) -> str\n}\npub layer Greeter.Plain: Greeter {\n    fn greet(name: str) -> str { \"hi $name\" }\n}\npub layer Greeter.Loud: Greeter {\n    fn greet(name: str) -> str { \"HELLO $name\" }\n}\n\nlet a = provide { Greeter.Plain } { Greeter.greet(\"blood\") }\nlet b = provide { Greeter.Loud } { Greeter.greet(\"blood\") }\nstd.sys.Stdio.write_out(\"$a\\n$b\\n\")?\n"
+    },
+    {
+      "id": "c_tourrh09",
+      "type": "code",
+      "source": "dn_md(\"**rich markdown** from a Blood cell\")?\ndn_html(\"<p><strong>rich html</strong> card</p>\")?\ndn_json(\"{\\\"ok\\\":true,\\\"lang\\\":\\\"blood-0.0.26\\\"}\")?\nlet table = \"{\\\"columns\\\":[\\\"item\\\",\\\"n\\\"],\\\"rows\\\":[[\\\"cells\\\",10],[\\\"helpers\\\",1]]}\"\ndn_table(table)?\nlet chart = \"{\\\"kind\\\":\\\"bar\\\",\\\"title\\\":\\\"tour bars\\\",\\\"series\\\":[{\\\"name\\\":\\\"demo\\\",\\\"style\\\":\\\"bar\\\",\\\"color\\\":\\\"accent\\\",\\\"points\\\":[[1,2],[2,3],[3,5]]}]}\"\ndn_chart(chart)?\nlet svg = \"<svg xmlns='http://www.w3.org/2000/svg' width='160' height='40'><rect width='160' height='40' fill='#0a0a0a'/><text x='8' y='26' fill='#dc1f3a' font-family='monospace'>DEATH NOTES</text></svg>\"\ndn_svg(svg)?\n"
+    },
+    {
+      "id": "c_toursc10",
+      "type": "code",
+      "source": "// Scratchpad — edit freely. Prelude helpers dn_fmt2, dn_table, dn_chart, dn_html are in scope.\nstd.sys.Stdio.write_out(\"your turn\\n\")?\n"
+    }
+  ]
+}

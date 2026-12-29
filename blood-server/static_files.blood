@@ -1,0 +1,70 @@
+namespace deathnotes_server
+
+priv fn spa_fallback(url_path: str) -> bool {
+    url_path == "/" || url_path == "/share" || url_path == "/index.html" || url_path.starts_with("/n/")
+}
+
+priv fn versioned_html(html: str, html_path: str) -> str needs { std.sys.Fs } {
+    html.clone()
+}
+
+pub fn serve_static(cfg: Cfg, url_path: str) -> http.Response needs { std.sys.Fs } {
+    if has_dot_segment(url_path) {
+        return text_response(404, "Not found")
+    }
+    let rel = if url_path == "/" { "/index.html" } else { url_path.clone() }
+    let root = std.path.normalize(cfg.site_root)
+    let file_path = resolve_under(root, rel)
+    if !is_under_root(root, file_path) {
+        return text_response(403, "Forbidden")
+    }
+    let found = false
+    match fs_stat(file_path) {
+        .Some(st) => {
+            if st.kind is .Dir {
+                file_path = std.path.join(file_path, "index.html")
+                match fs_stat(file_path) {
+                    .Some(st2) => { if st2.kind is .File { found = true } },
+                    .None => {},
+                }
+            } else if st.kind is .File {
+                found = true
+            }
+        },
+        .None => {},
+    }
+    if !found {
+        if spa_fallback(url_path) {
+            file_path = std.path.join(root, "index.html")
+            match fs_stat(file_path) {
+                .Some(_) => { found = true },
+                .None => {},
+            }
+        }
+    }
+    if !found { return text_response(404, "Not found") }
+
+    let mime = mime_of(file_path)
+    if mime.starts_with("text/html") {
+        match fs_read_text(file_path) {
+            .Some(html) => {
+                let body = versioned_html(html, file_path)
+                let r = http.Response.text(200, body)
+                let r = r.with_content_type("text/html; charset=utf-8")
+                let r = r.with_header("Cache-Control", "no-cache")
+                r.with_header("X-Content-Type-Options", "nosniff")
+            },
+            .None => text_response(404, "Not found"),
+        }
+    } else {
+        match fs_read(file_path) {
+            .Some(bytes) => {
+                let r = http.Response.bytes(200, bytes)
+                let r = r.with_content_type(mime)
+                let r = r.with_header("Cache-Control", "no-cache")
+                r.with_header("X-Content-Type-Options", "nosniff")
+            },
+            .None => text_response(404, "Not found"),
+        }
+    }
+}

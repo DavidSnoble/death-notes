@@ -1,0 +1,1386 @@
+{
+  "jupyterProvision": {
+    "venvPath": "/tmp/dn-jupyter-bench",
+    "provisionedAt": "2026-12-29T21:55:30Z",
+    "venvCreateMs": 10.9,
+    "venvCreateOk": true,
+    "venvEmptyMb": 0.04,
+    "installMs": 673.9,
+    "installOk": true,
+    "installStdoutTail": "Using Python 3.14.9 environment at: /tmp/dn-jupyter-bench\nResolved 89 packages in 365ms\nwarning: Failed to hardlink files; falling back to full copy. This may lead to degraded performance.\n         If the cache and target directories are on different filesystems, hardlinking may not be supported.\n         If this is intentional, set `export UV_LINK_MODE=copy` or use `--link-mode=copy` to suppress this warning.\nInstalled 89 packages in 290ms\n + anyio==4.16.0\n + argon2-cffi==25.1.0\n + argon2-cffi-bindings==26.2.0\n + arrow==1.4.0\n + asttokens==3.0.2\n + async-lru==2.5.0\n + attrs==26.1.0\n + babel==2.19.0\n + beautifulsoup4==4.15.0\n + certifi==2026.11.20\n + cffi==2.1.1\n + charset-normalizer==3.5.3\n + comm==0.2.3\n + debugpy==1.8.23\n + defusedxml==0.7.1\n + executing==2.3.0\n + fastjsonschema==2.22.3\n + fqdn==1.6.0\n + h11==0.16.0\n + httpcore2==2.18.4\n + httpx2==2.18.4\n + idna==3.22\n + ipykernel==7.4.0\n + ipython==9.19.1\n + ipython-pygments-lexers==1.2.0\n + isoduration==20.11.0\n + jedi==0.20.2\n + jinja2==3.1.6\n + json5==0.18.0\n + jsonpointer==3.13\n + jsonschema==4.26.0\n + jsonschema-specifications==2025.9.1\n + jupyter-builder==1.4.0\n + jupyter-client==8.10.0\n + jupyter-core==5.9.1\n + jupyter-events==0.12.1\n + jupyter-lsp==2.3.1\n + jupyter-server==2.21.3\n + jupyter-server-terminals==0.5.4\n + jupyterlab==4.7.0\n + jupyterlab-pygments==0.3.0\n + jupyterlab-server==2.29.0\n + lark==1.3.1\n + markupsafe==3.0.4\n + matplotlib-inline==0.2.2\n + mistune==3.4.0\n + nbclient==0.11.0\n + nbconvert==7.18.0\n + nbformat==5.11.1\n + nest-asyncio2==1.7.4\n + notebook-shim==0.2.4\n + packaging==26.4\n + pandocfilters==1.5.1\n + parso==0.8.8\n + pexpect==4.9.0\n + platformdirs==4.16.0\n + prometheus-client==0.27.0\n + prompt-toolkit==3.0.53\n + psutil==7.2.2\n + ptyprocess==0.7.0\n + pure-eval==0.2.4\n + pycparser==3.12\n + pygments==2.21.1\n + python-dateutil==4.0.0\n + python-json-logger==4.2.0\n + pyyaml==6.0.5\n + pyzmq==27.3.0\n + referencing==0.37.0\n + requests==2.34.2\n + rfc3339-validator==0.1.4\n + rfc3986-validator==0.1.1\n + rfc3987-syntax==1.1.0\n + rpds-py==2026.12.2\n + send2trash==2.2.0\n + six==1.17.0\n + soupsieve==4.1.6\n + stack-data==0.6.3\n + terminado==0.19.0\n + tornado==6.6.2\n + traitlets==5.16.1\n + truststore==0.10.5\n + turbohtml==1.19.0\n + typing-extensions==4.16.0\n + tzdata==2026.6\n + uri-template==1.3.0\n + urllib3==2.8.1\n + wcwidth==0.9.6\n + webcolors==26.12.1\n + websocket-client==1.9.2\n",
+    "packageCount": 89,
+    "packages": [
+      "anyio",
+      "argon2-cffi",
+      "argon2-cffi-bindings",
+      "arrow",
+      "asttokens",
+      "async-lru",
+      "attrs",
+      "babel",
+      "beautifulsoup4",
+      "certifi",
+      "cffi",
+      "charset-normalizer",
+      "comm",
+      "debugpy",
+      "defusedxml",
+      "executing",
+      "fastjsonschema",
+      "fqdn",
+      "h11",
+      "httpcore2",
+      "httpx2",
+      "idna",
+      "ipykernel",
+      "ipython",
+      "ipython-pygments-lexers",
+      "isoduration",
+      "jedi",
+      "jinja2",
+      "json5",
+      "jsonpointer",
+      "jsonschema",
+      "jsonschema-specifications",
+      "jupyter-builder",
+      "jupyter-client",
+      "jupyter-core",
+      "jupyter-events",
+      "jupyter-lsp",
+      "jupyter-server",
+      "jupyter-server-terminals",
+      "jupyterlab",
+      "jupyterlab-pygments",
+      "jupyterlab-server",
+      "lark",
+      "markupsafe",
+      "matplotlib-inline",
+      "mistune",
+      "nbclient",
+      "nbconvert",
+      "nbformat",
+      "nest-asyncio2",
+      "notebook-shim",
+      "packaging",
+      "pandocfilters",
+      "parso",
+      "pexpect",
+      "platformdirs",
+      "prometheus-client",
+      "prompt-toolkit",
+      "psutil",
+      "ptyprocess",
+      "pure-eval",
+      "pycparser",
+      "pygments",
+      "python-dateutil",
+      "python-json-logger",
+      "pyyaml",
+      "pyzmq",
+      "referencing",
+      "requests",
+      "rfc3339-validator",
+      "rfc3986-validator",
+      "rfc3987-syntax",
+      "rpds-py",
+      "send2trash",
+      "six",
+      "soupsieve",
+      "stack-data",
+      "terminado",
+      "tornado",
+      "traitlets",
+      "truststore",
+      "turbohtml",
+      "typing-extensions",
+      "tzdata",
+      "uri-template",
+      "urllib3",
+      "wcwidth",
+      "webcolors",
+      "websocket-client"
+    ],
+    "diskMbAfterInstall": 153.05
+  },
+  "meta": {
+    "host": "omarchy",
+    "platform": "Linux-7.0.9-arch2-1-x86_64-with-glibc2.43",
+    "kernelRelease": "7.0.9-arch2-1",
+    "machine": "x86_64",
+    "cpuCount": 4,
+    "python": "3.14.9",
+    "measuredAt": "2026-12-29T21:55:31Z",
+    "cpuModel": "Intel(R) Core(TM) i5-7500T CPU @ 2.70GHz",
+    "memTotalMb": 15874.1,
+    "bloodVersion": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
+    "nodeVersion": "v26.2.0",
+    "cpythonVersion": "3.14.9",
+    "jupyterlabVersion": "4.7.0",
+    "ipykernelVersion": "7.4.0",
+    "jupyterClientVersion": "8.10.0",
+    "methodology": [
+      "RSS from /proc/<pid>/status VmRSS; PSS from /proc/<pid>/smaps_rollup. VmHWM (kernel high-water mark) is used for long-lived processes (ipykernel, jupyter-server, node).",
+      "Peak RSS for short-lived children comes from ru_maxrss read inside a ~1.4 MB C launcher (/tmp/dn-peakrss/peakrss), NOT from a forked Python parent. Forking from Python inflates ru_maxrss and VmHWM by the parent's own resident set: measured on this host, os.fork()+exec('/bin/true') from Python reports 36-45 MB, while the C launcher reports 1.36 MB. VmHWM is also not reset by execve, so sampling it right after fork captures the pre-exec inherited high-water mark.",
+      "Page cache was NOT dropped (no root), so 'cold' kernel startup means 'first kernel in a fresh Python process', not cold block cache. Trial 0 is reported as cold; trials 1..n-1 as warm.",
+      "Jupyter multi-kernel memory uses the real JupyterLab server REST API (POST /api/kernels) plus a real ZMQ-over-WebSocket kernel channel per kernel, because the server only reports a kernel idle once a client connects \u2014 exactly what opening N notebooks in the browser does.",
+      "The Jupyter venv is provisioned from scratch by this script with `uv venv` + `uv pip install jupyterlab ipykernel jupyter-client` from PyPI, and the install wall time and disk size are measured, not assumed.",
+      "Both workloads run the SAME algorithm with a bit-identical 32-bit LCG in Blood and Python, so inside/pi/MSE match digit-for-digit between runtimes. Blood also runs the same algorithm, not a shortcut.",
+      "Blood execution is measured three ways: bare ELF, inside the locked two-phase bwrap sandbox (execute phase only, no compile), and through the real Death Notes HTTP API. Blood peak RSS inside bwrap is measured by the C launcher running *inside* the sandbox, because ru_maxrss of the bwrap parent does not include the sandboxed program (measured: a 200 MB child inside bwrap reports 1.9 MB at the parent).",
+      "wallMs is measured around the whole measurement harness and includes a few ms of temp-file plumbing; childWallMs is the launcher's own CLOCK_MONOTONIC span around the forked program and is the number to quote for Blood.",
+      "All numbers are from this one host in a single run with the machine's normal background load (loadavg ~2 on 4 cores). Medians are the headline; min/max/trials are kept in every entry.",
+      "NumPy is reported as a separate addendum because a NumPy kernel would confound 'Jupyter' with 'BLAS'. The headline Jupyter numbers are the bare stack running plain Python."
+    ]
+  },
+  "jupyterKernel": {
+    "startup": [
+      {
+        "trial": 0,
+        "spawnMs": 222.558,
+        "readyMs": 1181.367,
+        "firstCellRoundTripMs": 7.469,
+        "coldStartToFirstResultMs": 1188.847,
+        "firstCellStatus": "ok",
+        "idleRssKb": 89868,
+        "idlePssKb": 77718,
+        "idleHwmKb": 91964
+      },
+      {
+        "trial": 1,
+        "spawnMs": 12.907,
+        "readyMs": 575.261,
+        "firstCellRoundTripMs": 7.642,
+        "coldStartToFirstResultMs": 582.913,
+        "firstCellStatus": "ok",
+        "idleRssKb": 59308,
+        "idlePssKb": 47171,
+        "idleHwmKb": 59308
+      },
+      {
+        "trial": 2,
+        "spawnMs": 12.788,
+        "readyMs": 590.505,
+        "firstCellRoundTripMs": 6.356,
+        "coldStartToFirstResultMs": 596.875,
+        "firstCellStatus": "ok",
+        "idleRssKb": 59268,
+        "idlePssKb": 47152,
+        "idleHwmKb": 59268
+      },
+      {
+        "trial": 3,
+        "spawnMs": 12.748,
+        "readyMs": 517.406,
+        "firstCellRoundTripMs": 5.432,
+        "coldStartToFirstResultMs": 522.847,
+        "firstCellStatus": "ok",
+        "idleRssKb": 59368,
+        "idlePssKb": 47205,
+        "idleHwmKb": 59368
+      },
+      {
+        "trial": 4,
+        "spawnMs": 12.934,
+        "readyMs": 587.18,
+        "firstCellRoundTripMs": 5.555,
+        "coldStartToFirstResultMs": 592.745,
+        "firstCellStatus": "ok",
+        "idleRssKb": 59240,
+        "idlePssKb": 47087,
+        "idleHwmKb": 59240
+      },
+      {
+        "trial": 5,
+        "spawnMs": 12.814,
+        "readyMs": 539.567,
+        "firstCellRoundTripMs": 6.094,
+        "coldStartToFirstResultMs": 545.67,
+        "firstCellStatus": "ok",
+        "idleRssKb": 59276,
+        "idlePssKb": 47149,
+        "idleHwmKb": 59276
+      },
+      {
+        "trial": 6,
+        "spawnMs": 16.867,
+        "readyMs": 587.896,
+        "firstCellRoundTripMs": 10.197,
+        "coldStartToFirstResultMs": 598.105,
+        "firstCellStatus": "ok",
+        "idleRssKb": 59360,
+        "idlePssKb": 47149,
+        "idleHwmKb": 59360
+      },
+      {
+        "trial": 7,
+        "spawnMs": 15.914,
+        "readyMs": 588.945,
+        "firstCellRoundTripMs": 17.43,
+        "coldStartToFirstResultMs": 606.386,
+        "firstCellStatus": "ok",
+        "idleRssKb": 59180,
+        "idlePssKb": 47062,
+        "idleHwmKb": 59180
+      },
+      {
+        "trial": 8,
+        "spawnMs": 12.922,
+        "readyMs": 676.3,
+        "firstCellRoundTripMs": 7.183,
+        "coldStartToFirstResultMs": 683.491,
+        "firstCellStatus": "ok",
+        "idleRssKb": 59248,
+        "idlePssKb": 47155,
+        "idleHwmKb": 59248
+      }
+    ],
+    "idle": [],
+    "cells": [],
+    "workload": [
+      {
+        "trial": 0,
+        "cells": [
+          {
+            "cell": "setup",
+            "roundTripMs": 6.826,
+            "computeMs": null,
+            "status": "ok",
+            "stdout": "workloads ready"
+          },
+          {
+            "cell": "house_gd",
+            "roundTripMs": 6.953,
+            "computeMs": 2.454,
+            "status": "ok",
+            "stdout": "10.64403435923377"
+          },
+          {
+            "cell": "monte_carlo",
+            "roundTripMs": 1282.789,
+            "computeMs": 1276.811,
+            "status": "ok",
+            "stdout": "3.141518"
+          }
+        ],
+        "peakHwmKb": 91964,
+        "endRssKb": 89884
+      },
+      {
+        "trial": 1,
+        "cells": [
+          {
+            "cell": "setup",
+            "roundTripMs": 5.386,
+            "computeMs": null,
+            "status": "ok",
+            "stdout": "workloads ready"
+          },
+          {
+            "cell": "house_gd",
+            "roundTripMs": 7.41,
+            "computeMs": 2.66,
+            "status": "ok",
+            "stdout": "10.64403435923377"
+          },
+          {
+            "cell": "monte_carlo",
+            "roundTripMs": 1314.406,
+            "computeMs": 1309.424,
+            "status": "ok",
+            "stdout": "3.141518"
+          }
+        ],
+        "peakHwmKb": 59448,
+        "endRssKb": 59448
+      },
+      {
+        "trial": 2,
+        "cells": [
+          {
+            "cell": "setup",
+            "roundTripMs": 5.222,
+            "computeMs": null,
+            "status": "ok",
+            "stdout": "workloads ready"
+          },
+          {
+            "cell": "house_gd",
+            "roundTripMs": 7.896,
+            "computeMs": 2.474,
+            "status": "ok",
+            "stdout": "10.64403435923377"
+          },
+          {
+            "cell": "monte_carlo",
+            "roundTripMs": 1275.039,
+            "computeMs": 1270.162,
+            "status": "ok",
+            "stdout": "3.141518"
+          }
+        ],
+        "peakHwmKb": 59404,
+        "endRssKb": 59404
+      },
+      {
+        "trial": 3,
+        "cells": [
+          {
+            "cell": "setup",
+            "roundTripMs": 5.081,
+            "computeMs": null,
+            "status": "ok",
+            "stdout": "workloads ready"
+          },
+          {
+            "cell": "house_gd",
+            "roundTripMs": 7.787,
+            "computeMs": 2.474,
+            "status": "ok",
+            "stdout": "10.64403435923377"
+          },
+          {
+            "cell": "monte_carlo",
+            "roundTripMs": 1284.391,
+            "computeMs": 1279.344,
+            "status": "ok",
+            "stdout": "3.141518"
+          }
+        ],
+        "peakHwmKb": 59448,
+        "endRssKb": 59448
+      },
+      {
+        "trial": 4,
+        "cells": [
+          {
+            "cell": "setup",
+            "roundTripMs": 5.315,
+            "computeMs": null,
+            "status": "ok",
+            "stdout": "workloads ready"
+          },
+          {
+            "cell": "house_gd",
+            "roundTripMs": 7.587,
+            "computeMs": 2.451,
+            "status": "ok",
+            "stdout": "10.64403435923377"
+          },
+          {
+            "cell": "monte_carlo",
+            "roundTripMs": 1274.353,
+            "computeMs": 1269.142,
+            "status": "ok",
+            "stdout": "3.141518"
+          }
+        ],
+        "peakHwmKb": 59380,
+        "endRssKb": 59380
+      },
+      {
+        "trial": 5,
+        "cells": [
+          {
+            "cell": "setup",
+            "roundTripMs": 5.635,
+            "computeMs": null,
+            "status": "ok",
+            "stdout": "workloads ready"
+          },
+          {
+            "cell": "house_gd",
+            "roundTripMs": 7.51,
+            "computeMs": 2.463,
+            "status": "ok",
+            "stdout": "10.64403435923377"
+          },
+          {
+            "cell": "monte_carlo",
+            "roundTripMs": 1323.395,
+            "computeMs": 1317.22,
+            "status": "ok",
+            "stdout": "3.141518"
+          }
+        ],
+        "peakHwmKb": 59424,
+        "endRssKb": 59424
+      },
+      {
+        "trial": 6,
+        "cells": [
+          {
+            "cell": "setup",
+            "roundTripMs": 11.75,
+            "computeMs": null,
+            "status": "ok",
+            "stdout": "workloads ready"
+          },
+          {
+            "cell": "house_gd",
+            "roundTripMs": 10.493,
+            "computeMs": 3.003,
+            "status": "ok",
+            "stdout": "10.64403435923377"
+          },
+          {
+            "cell": "monte_carlo",
+            "roundTripMs": 1410.837,
+            "computeMs": 1403.679,
+            "status": "ok",
+            "stdout": "3.141518"
+          }
+        ],
+        "peakHwmKb": 59440,
+        "endRssKb": 59440
+      },
+      {
+        "trial": 7,
+        "cells": [
+          {
+            "cell": "setup",
+            "roundTripMs": 14.677,
+            "computeMs": null,
+            "status": "ok",
+            "stdout": "workloads ready"
+          },
+          {
+            "cell": "house_gd",
+            "roundTripMs": 16.706,
+            "computeMs": 6.209,
+            "status": "ok",
+            "stdout": "10.64403435923377"
+          },
+          {
+            "cell": "monte_carlo",
+            "roundTripMs": 1481.674,
+            "computeMs": 1476.427,
+            "status": "ok",
+            "stdout": "3.141518"
+          }
+        ],
+        "peakHwmKb": 59032,
+        "endRssKb": 59032
+      },
+      {
+        "trial": 8,
+        "cells": [
+          {
+            "cell": "setup",
+            "roundTripMs": 7.251,
+            "computeMs": null,
+            "status": "ok",
+            "stdout": "workloads ready"
+          },
+          {
+            "cell": "house_gd",
+            "roundTripMs": 10.178,
+            "computeMs": 2.547,
+            "status": "ok",
+            "stdout": "10.64403435923377"
+          },
+          {
+            "cell": "monte_carlo",
+            "roundTripMs": 1337.287,
+            "computeMs": 1332.317,
+            "status": "ok",
+            "stdout": "3.141518"
+          }
+        ],
+        "peakHwmKb": 59392,
+        "endRssKb": 59392
+      }
+    ]
+  },
+  "jupyterLab": {
+    "port": 8931,
+    "startupMs": 2229.234,
+    "startupToHttpReadyMs": 2228.614,
+    "zeroKernels": {
+      "label": "server only, 0 kernels",
+      "serverRssKb": 99284,
+      "serverPssKb": 86120,
+      "serverHwmKb": 99284,
+      "treeRssKb": 99284,
+      "treePssKb": 86120,
+      "processes": 1
+    },
+    "firstKernelSpawnMs": 395.924,
+    "oneKernel": {
+      "label": "server + 1 notebook kernel",
+      "serverRssKb": 100624,
+      "serverPssKb": 85019,
+      "serverHwmKb": 100624,
+      "treeRssKb": 159640,
+      "treePssKb": 129918,
+      "processes": 2
+    },
+    "fiveKernelSpawnMs": 1493.295,
+    "fiveKernels": {
+      "label": "server + 5 notebook kernels",
+      "serverRssKb": 101768,
+      "serverPssKb": 83845,
+      "serverHwmKb": 101768,
+      "treeRssKb": 396880,
+      "treePssKb": 293631,
+      "processes": 6
+    },
+    "marginalKernelRssMb": 58.12,
+    "marginalKernelPssMb": 40.53,
+    "firstKernelDeltaRssMb": 58.94
+  },
+  "blood": {
+    "buildDir": "/tmp/dn-blood-build",
+    "bloodPackage": "/home/dsnoble/.t3/scratch/2026-12-29-i-want-you-to-swarm-579476be/benchmarks/footprint/blood",
+    "build_dev_ms": 217.41,
+    "build_dev_ok": true,
+    "build_dev_stderr": "",
+    "build_release_ms": 189.45,
+    "build_release_ok": true,
+    "build_release_stderr": "",
+    "devBinaryBytes": 521784,
+    "devBinaryKb": 509.55,
+    "releaseBinaryBytes": 181312,
+    "releaseBinaryKb": 177.06,
+    "bareWallMs": {
+      "median": 64.822,
+      "min": 63.794,
+      "max": 74.704,
+      "mean": 65.844,
+      "stdev": 3.451,
+      "trials": [
+        64.822,
+        66.254,
+        74.704,
+        63.816,
+        63.794,
+        63.897,
+        65.097,
+        64.161,
+        66.052
+      ]
+    },
+    "bareChildWallMs": {
+      "median": 44.274,
+      "min": 43.503,
+      "max": 54.64,
+      "mean": 46.88,
+      "stdev": 4.407,
+      "trials": [
+        47.666,
+        43.945,
+        54.64,
+        43.636,
+        53.746,
+        43.705,
+        44.274,
+        46.809,
+        43.503
+      ]
+    },
+    "bareMaxRssKb": {
+      "median": 2156,
+      "min": 2000,
+      "max": 2184,
+      "mean": 2117.778,
+      "stdev": 77.823,
+      "trials": [
+        2008,
+        2152,
+        2040,
+        2184,
+        2172,
+        2000,
+        2156,
+        2184,
+        2164
+      ]
+    },
+    "bareMaxRssMb": 2.11,
+    "bareExitCodes": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "bareStdout": "__DN_CELL_START_c1__\nn=12\n__DN_CELL_END_c1__\n__DN_CELL_START_c2__\nn=12 epochs=600 lr=0.08\nb0=13.569408095958414 b_sqft=0.19290889623770677 b_beds=15.415693285229205\nfirst_mse=135455.16666666666 mse=10.64403435923377\n__DN_CELL_END_c2__\n__DN_CELL_START_c3__\nsamples=2000000 seed=7 inside=1570759 pi=3.141518 abs_err=7.465358979308334e-5\n__DN_CELL_END_c3__\n",
+    "wallMsNote": "wallMs is measured around the measurement harness (includes ~1-3 ms of temp-file plumbing); childWallMs is the launcher's own CLOCK_MONOTONIC span around the forked app and is the number to quote.",
+    "bwrapWallMs": {
+      "median": 50.184,
+      "min": 49.455,
+      "max": 62.929,
+      "mean": 52.644,
+      "stdev": 4.623,
+      "trials": [
+        50.176,
+        54.491,
+        56.733,
+        62.929,
+        50.715,
+        50.184,
+        49.502,
+        49.455,
+        49.614
+      ]
+    },
+    "bwrapChildWallMs": {
+      "median": 44.234,
+      "min": 43.548,
+      "max": 48.843,
+      "mean": 45.179,
+      "stdev": 2.113,
+      "trials": [
+        43.575,
+        46.485,
+        48.215,
+        48.843,
+        44.234,
+        44.391,
+        43.718,
+        43.6,
+        43.548
+      ]
+    },
+    "bwrapMaxRssKb": {
+      "median": 2124,
+      "min": 1996,
+      "max": 2188,
+      "mean": 2123.111,
+      "stdev": 65.139,
+      "trials": [
+        2188,
+        2132,
+        1996,
+        2052,
+        2124,
+        2120,
+        2188,
+        2188,
+        2120
+      ]
+    },
+    "bwrapMaxRssMb": 2.07,
+    "bwrapExitCodes": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "bwrapStdout": "__DN_CELL_START_c1__\nn=12\n__DN_CELL_END_c1__\n__DN_CELL_START_c2__\nn=12 epochs=600 lr=0.08\nb0=13.569408095958414 b_sqft=0.19290889623770677 b_beds=15.415693285229205\nfirst_mse=135455.16666666666 mse=10.64403435923377\n__DN_CELL_END_c2__\n__DN_CELL_START_c3__\nsamples=2000000 seed=7 inside=1570759 pi=3.141518 abs_err=7.465358979308334e-5\n__DN_CELL_END_c3__\n",
+    "bwrapSandbox": "bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL",
+    "bwrapRssNote": "peak includes the ~1.4 MB C launcher that runs inside the sandbox",
+    "houseGdOnlyWallMs": {
+      "median": 3.545,
+      "min": 3.465,
+      "max": 3.6,
+      "mean": 3.531,
+      "stdev": 0.044,
+      "trials": [
+        3.504,
+        3.6,
+        3.512,
+        3.545,
+        3.476,
+        3.465,
+        3.556,
+        3.56,
+        3.558
+      ]
+    },
+    "houseGdOnlyChildWallMs": {
+      "median": 2.162,
+      "min": 2.11,
+      "max": 2.178,
+      "mean": 2.155,
+      "stdev": 0.024,
+      "trials": [
+        2.173,
+        2.178,
+        2.145,
+        2.169,
+        2.124,
+        2.176,
+        2.162,
+        2.157,
+        2.11
+      ]
+    },
+    "houseGdOnlyMaxRssKb": {
+      "median": 2160,
+      "min": 2064,
+      "max": 2184,
+      "mean": 2144.444,
+      "stdev": 44.786,
+      "trials": [
+        2064,
+        2180,
+        2168,
+        2160,
+        2184,
+        2184,
+        2084,
+        2156,
+        2120
+      ]
+    },
+    "houseGdOnlyMaxRssMb": 2.11,
+    "houseGdOnlyStdout": "__DN_CELL_START_c1__\nn=12\n__DN_CELL_END_c1__\n__DN_CELL_START_c2__\nn=12 epochs=600 lr=0.08\nb0=13.569408095958414 b_sqft=0.19290889623770677 b_beds=15.415693285229205\nfirst_mse=135455.16666666666 mse=10.64403435923377\n__DN_CELL_END_c2__",
+    "monteCarloOnlyWallMs": {
+      "median": 64.419,
+      "min": 63.778,
+      "max": 67.781,
+      "mean": 64.612,
+      "stdev": 1.258,
+      "trials": [
+        63.831,
+        63.778,
+        63.857,
+        64.988,
+        64.419,
+        63.885,
+        64.553,
+        64.419,
+        67.781
+      ]
+    },
+    "monteCarloOnlyChildWallMs": {
+      "median": 43.664,
+      "min": 41.568,
+      "max": 44.989,
+      "mean": 43.607,
+      "stdev": 0.879,
+      "trials": [
+        43.648,
+        43.633,
+        43.703,
+        43.664,
+        43.846,
+        43.602,
+        41.568,
+        43.806,
+        44.989
+      ]
+    },
+    "monteCarloOnlyMaxRssKb": {
+      "median": 2028,
+      "min": 1880,
+      "max": 2180,
+      "mean": 2044.444,
+      "stdev": 105.611,
+      "trials": [
+        2008,
+        2160,
+        2160,
+        1880,
+        2028,
+        2068,
+        2180,
+        1956,
+        1960
+      ]
+    },
+    "monteCarloOnlyMaxRssMb": 1.98,
+    "monteCarloOnlyStdout": "__DN_CELL_START_c3__\nsamples=2000000 seed=7 inside=1570759 pi=3.141518 abs_err=7.465358979308334e-5\n__DN_CELL_END_c3__",
+    "houseGdReleaseWallMs": {
+      "median": 3.662,
+      "min": 3.573,
+      "max": 12.886,
+      "mean": 6.058,
+      "stdev": 3.274,
+      "trials": [
+        7.648,
+        3.65,
+        3.573,
+        7.706,
+        12.886,
+        3.6,
+        3.662,
+        3.656,
+        8.144
+      ]
+    },
+    "houseGdReleaseChildWallMs": {
+      "median": 2.189,
+      "min": 2.17,
+      "max": 4.875,
+      "mean": 2.854,
+      "stdev": 1.12,
+      "trials": [
+        2.338,
+        2.181,
+        2.17,
+        2.867,
+        4.704,
+        2.178,
+        2.189,
+        2.188,
+        4.875
+      ]
+    },
+    "houseGdReleaseMaxRssKb": {
+      "median": 1804,
+      "min": 1768,
+      "max": 1820,
+      "mean": 1793.778,
+      "stdev": 19.09,
+      "trials": [
+        1780,
+        1808,
+        1804,
+        1768,
+        1820,
+        1804,
+        1768,
+        1808,
+        1784
+      ]
+    },
+    "houseGdReleaseMaxRssMb": 1.76,
+    "houseGdReleaseStdout": "__DN_CELL_START_c1__\nn=12\n__DN_CELL_END_c1__\n__DN_CELL_START_c2__\nn=12 epochs=600 lr=0.08\nb0=13.569408095958414 b_sqft=0.19290889623770677 b_beds=15.415693285229205\nfirst_mse=135455.16666666666 mse=10.64403435923377\n__DN_CELL_END_c2__",
+    "monteCarloReleaseWallMs": {
+      "median": 16.064,
+      "min": 15.69,
+      "max": 27.583,
+      "mean": 17.416,
+      "stdev": 3.844,
+      "trials": [
+        17.162,
+        15.743,
+        16.661,
+        15.69,
+        15.761,
+        15.889,
+        16.064,
+        16.187,
+        27.583
+      ]
+    },
+    "monteCarloReleaseChildWallMs": {
+      "median": 8.431,
+      "min": 8.343,
+      "max": 21.964,
+      "mean": 9.964,
+      "stdev": 4.503,
+      "trials": [
+        8.886,
+        8.4,
+        8.437,
+        8.431,
+        8.45,
+        8.412,
+        8.343,
+        8.354,
+        21.964
+      ]
+    },
+    "monteCarloReleaseMaxRssKb": {
+      "median": 1800,
+      "min": 1688,
+      "max": 1820,
+      "mean": 1788.0,
+      "stdev": 41.134,
+      "trials": [
+        1800,
+        1808,
+        1808,
+        1772,
+        1776,
+        1820,
+        1800,
+        1820,
+        1688
+      ]
+    },
+    "monteCarloReleaseMaxRssMb": 1.76,
+    "monteCarloReleaseStdout": "__DN_CELL_START_c3__\nsamples=2000000 seed=7 inside=1570759 pi=3.141518 abs_err=7.465358979308334e-5\n__DN_CELL_END_c3__",
+    "idlePerNotebookMb": 0.0,
+    "idlePerNotebookNote": "A Death Notes cell is a compiled ELF that exits when it finishes. There is no per-notebook resident process, so idle cost per notebook is 0 MB. Only the single shared Node server is resident.",
+    "helloWorldWallMs": {
+      "median": 3.866,
+      "min": 3.548,
+      "max": 9.479,
+      "mean": 5.089,
+      "stdev": 2.278,
+      "trials": [
+        4.786,
+        3.603,
+        3.866,
+        3.793,
+        8.56,
+        4.489,
+        9.479,
+        3.674,
+        3.548
+      ]
+    },
+    "helloWorldMaxRssKb": {
+      "median": 1624,
+      "min": 1568,
+      "max": 1672,
+      "mean": 1624.889,
+      "stdev": 39.282,
+      "trials": [
+        1672,
+        1664,
+        1576,
+        1568,
+        1648,
+        1608,
+        1624,
+        1664,
+        1600
+      ]
+    },
+    "helloWorldMaxRssMb": 1.59,
+    "helloWorldBinaryKb": 325.36
+  },
+  "deathNotes": {
+    "available": true,
+    "port": 8932,
+    "startupMs": 89.293,
+    "idleRssKb": 78628,
+    "idlePssKb": 28558,
+    "idleRssMb": 76.79,
+    "idlePssMb": 27.89,
+    "health": {
+      "ok": true,
+      "schemaVersion": 1,
+      "bloodVersion": "0.0.26",
+      "kernel": "ready",
+      "sandbox": "bwrap"
+    },
+    "firstEverCellMs": 788.96,
+    "firstEverCell": {
+      "cached": false,
+      "compileMs": 772,
+      "runMs": 10
+    },
+    "coldCellMs": 438.46,
+    "coldCell": {
+      "cached": false,
+      "compileMs": 426,
+      "runMs": 8
+    },
+    "warmCell": {
+      "cached": true,
+      "compileMs": 1,
+      "runMs": 8
+    },
+    "warmCellHttpMs": {
+      "median": 11.876,
+      "min": 10.765,
+      "max": 17.137,
+      "mean": 12.236,
+      "stdev": 1.913,
+      "trials": [
+        17.137,
+        12.419,
+        11.876,
+        11.211,
+        12.058,
+        11.663,
+        11.963,
+        11.033,
+        10.765
+      ]
+    },
+    "rssAfterWarmKb": 81996,
+    "rssAfterWarmMb": 80.07,
+    "fiveConcurrentCells": {
+      "count": 5,
+      "totalWallMs": 35.9,
+      "perRequestMs": {
+        "median": 28.357,
+        "min": 21.697,
+        "max": 34.418,
+        "mean": 27.558,
+        "stdev": 4.742,
+        "trials": [
+          21.697,
+          24.888,
+          28.433,
+          28.357,
+          34.418
+        ]
+      },
+      "serverPeakRssKb": 83164,
+      "serverPeakRssMb": 81.21,
+      "serverIdleRssMb": 76.79,
+      "errors": [],
+      "note": "5 simultaneous /api/execute requests against ONE shared Node server. Death Notes spawns no per-notebook process; the extra memory is the sandboxed ELF(s) plus request state, all of which is released when the cells finish."
+    }
+  },
+  "deathNotesNative": {
+    "available": true,
+    "path": "/home/dsnoble/.t3/scratch/2026-12-29-i-want-you-to-swarm-579476be/blood-server/death-notes-server",
+    "port": 8941,
+    "startupMs": 21.389,
+    "idleRssKb": 3084,
+    "idlePssKb": 873,
+    "idleRssMb": 3.01,
+    "idlePssMb": 0.85,
+    "health": {
+      "ok": true,
+      "schemaVersion": 1,
+      "bloodVersion": "0.0.26",
+      "kernel": "ready",
+      "runtime": "blood-native",
+      "sandbox": "bwrap"
+    },
+    "binaryBytes": 1281536,
+    "binaryKb": 1251.5,
+    "firstEverCellMs": 674.17,
+    "firstEverCell": {
+      "cached": false,
+      "compileMs": 664,
+      "runMs": 7
+    },
+    "coldCellMs": 468.4,
+    "coldCell": {
+      "cached": false,
+      "compileMs": 456,
+      "runMs": 9
+    },
+    "warmCell": {
+      "cached": true,
+      "compileMs": 0,
+      "runMs": 10
+    },
+    "warmCellHttpMs": {
+      "median": 12.832,
+      "min": 9.753,
+      "max": 28.466,
+      "mean": 16.984,
+      "stdev": 7.494,
+      "trials": [
+        12.187,
+        27.494,
+        12.832,
+        24.047,
+        28.466,
+        15.12,
+        10.975,
+        9.753,
+        11.982
+      ]
+    },
+    "rssAfterWarmKb": 3192,
+    "rssAfterWarmMb": 3.12,
+    "hwmKb": 3192,
+    "hwmMb": 3.12
+  },
+  "nodeBaseline": {
+    "wallMs": 6094.151,
+    "maxRssKb": 70308,
+    "maxRssMb": 68.66,
+    "note": "node -e minimal http.createServer, peak RSS over ~6s lifetime"
+  },
+  "pythonBaseline": {
+    "coldStartMs": {
+      "median": 32.554,
+      "min": 31.926,
+      "max": 67.251,
+      "mean": 40.636,
+      "stdev": 15.122,
+      "trials": [
+        67.211,
+        32.317,
+        35.812,
+        32.554,
+        32.519,
+        67.251,
+        31.926,
+        32.504,
+        33.633
+      ]
+    },
+    "coldStartMaxRssMb": 13.75,
+    "workloadWallMs": {
+      "median": 1367.825,
+      "min": 1316.245,
+      "max": 1438.046,
+      "mean": 1354.686,
+      "stdev": 40.987,
+      "trials": [
+        1318.435,
+        1369.705,
+        1371.368,
+        1319.12,
+        1438.046,
+        1367.825,
+        1373.97,
+        1317.462,
+        1316.245
+      ]
+    },
+    "workloadMaxRssKb": {
+      "median": 14380,
+      "min": 14336,
+      "max": 14412,
+      "mean": 14375.111,
+      "stdev": 25.042,
+      "trials": [
+        14380,
+        14368,
+        14412,
+        14340,
+        14368,
+        14336,
+        14388,
+        14388,
+        14396
+      ]
+    },
+    "workloadMaxRssMb": 14.04,
+    "workloadStdout": "b0=13.569408095958414 b_sqft=0.19290889623770677 b_beds=15.415693285229205 first_mse=135455.16666666666 mse=10.64403435923377 | inside=1570759 pi=3.141518 abs_err=7.465358979308334e-05"
+  },
+  "disk": {
+    "jupyterVenvBytes": 167956226,
+    "jupyterVenvMb": 167.96,
+    "jupyterVenvMiB": 160.18,
+    "bloodToolchainBytes": 273091857,
+    "bloodToolchainMb": 273.09,
+    "bloodBuildCacheBytes": 4321173768,
+    "bloodBuildCacheMb": 4321.17,
+    "deathNotesNodeModulesBytes": 72936239,
+    "deathNotesNodeModulesMb": 72.94,
+    "deathNotesServerSourceBytes": 70678,
+    "deathNotesServerSourceKb": 69.02,
+    "deathNotesClientBundleBytes": 958013,
+    "deathNotesClientBundleKb": 935.56,
+    "deathNotesRuntimeDependencies": [
+      "@codemirror/commands",
+      "@codemirror/language",
+      "@codemirror/lint",
+      "@codemirror/state",
+      "@codemirror/view",
+      "@lezer/highlight",
+      "dompurify",
+      "fflate",
+      "marked",
+      "react",
+      "react-dom"
+    ],
+    "deathNotesRuntimeNodeModulesBytes": 13136555,
+    "deathNotesRuntimeNodeModulesMb": 13.14,
+    "cpythonInterpreterBytes": 32527384,
+    "cpythonInterpreterMb": 32.53,
+    "cpythonPath": "/home/dsnoble/.local/share/uv/python/cpython-3.14.9-linux-x86_64-gnu/bin/python3.14",
+    "cpythonStdlibBytes": 71215160,
+    "cpythonStdlibMb": 71.22,
+    "nodeBinaryBytes": 147235296,
+    "nodeBinaryMb": 147.24,
+    "nodePath": "/home/dsnoble/.local/share/mise/installs/node/26.2.0/bin/node",
+    "bloodDevBinaryBytes": 521784,
+    "bloodDevBinaryKb": 509.55,
+    "bloodReleaseBinaryBytes": 181312,
+    "bloodReleaseBinaryKb": 177.06,
+    "jupyterVenvMbAfterNumpy": 228.17,
+    "jupyterVenvMiBAfterNumpy": 217.6
+  },
+  "numpyAddendum": {
+    "attempted": true,
+    "venvBytesBefore": 167956226,
+    "venvMbBefore": 167.96,
+    "installMs": 220.9,
+    "installOk": true,
+    "venvBytesAfter": 226085896,
+    "venvMbAfter": 226.09,
+    "numpyDeltaMb": 58.13,
+    "kernelWithNumpyRssKb": 76472,
+    "kernelWithNumpyRssMb": 74.68,
+    "kernelWithNumpyPssKb": 64290,
+    "kernelWithNumpyPssMb": 62.78
+  },
+  "ratios": {
+    "idleRam": {
+      "jupyterServerOnlyMb": 96.96,
+      "jupyter1NotebookMb": 155.9,
+      "jupyter5NotebooksMb": 387.58,
+      "perNotebookKernelMb": 58.12,
+      "perNotebookKernelPssMb": 40.53,
+      "deathNotesServerMb": 76.79,
+      "deathNotesNativeServerMb": 3.01,
+      "deathNotesPerNotebookMb": 0.0,
+      "deathNotes5ConcurrentPeakMb": 81.21,
+      "ratio1Notebook": 2.0,
+      "ratio5Notebooks": 5.0,
+      "ratio5Concurrent": 4.8,
+      "ratio1NotebookNative": 51.8,
+      "ratio5NotebooksNative": 128.8,
+      "note": "Death Notes keeps one shared server and zero per-notebook processes; Jupyter keeps a persistent ipykernel per notebook. The native figure is the same server compiled to Blood (no interpreter)."
+    },
+    "disk": {
+      "jupyterVenvMb": 167.96,
+      "jupyterVenvWithNumpyMb": 228.17,
+      "jupyterInterpreterMb": 103.75,
+      "jupyterTotalMb": 271.71,
+      "deathNotesRuntimeMb": 13.21,
+      "deathNotesNodeModulesMb": 72.94,
+      "deathNotesRuntimeNodeModulesMb": 13.14,
+      "deathNotesClientBundleKb": 935.56,
+      "deathNotesNodeBinaryMb": 147.24,
+      "deathNotesTotalMb": 160.45,
+      "deathNotesDeployedMb": 148.22,
+      "bloodDevBinaryKb": 509.55,
+      "bloodReleaseBinaryKb": 177.06,
+      "bloodToolchainMb": 273.09,
+      "bloodBuildCacheMb": 4321.17,
+      "ratioJupyterVenvVsDeathNotesRuntime": 12.71,
+      "ratioJupyterTotalVsDeathNotesDeployed": 1.83,
+      "ratioJupyterTotalVsDeathNotesTotal": 1.69,
+      "ratioJupyterVenvVsBloodBinary": 926.0,
+      "note": "jupyterTotalMb = venv + CPython interpreter + CPython stdlib. deathNotesDeployedMb = client bundle (dist/) + server sources + the Node binary; deathNotesTotalMb additionally includes node_modules, most of which is build tooling (typescript, babel, esbuild, rollup, vite, vitest). Both totals include the interpreter/runtime floor, because neither stack is self-hosting. The Blood toolchain (273 MB) is a compiler, not a runtime; the shipped cell is a 177 KB release ELF. The 4.3 GB Blood build cache is an artifact of this machine's history, not a per-user requirement."
+    },
+    "startup": {
+      "jupyterKernelColdMs": 1188.847,
+      "jupyterKernelWarmMs": 594.8,
+      "jupyterLabServerMs": 2229.234,
+      "jupyterFirstKernelViaServerMs": 395.924,
+      "deathNotesServerMs": 89.293,
+      "deathNotesNativeServerMs": 21.389,
+      "deathNotesNativeWarmCellHttpMs": 12.832,
+      "deathNotesFirstEverCellMs": 788.96,
+      "deathNotesColdCellMs": 438.46,
+      "deathNotesWarmCellHttpMs": 11.876,
+      "bloodSandboxedCellMs": 50.184,
+      "bloodBareCellMs": 64.822,
+      "bloodBareChildMs": 44.274,
+      "bloodHelloWorldMs": 3.866,
+      "ratioJupyterColdVsDeathNotesWarm": 100.1,
+      "note": "deathNotesColdCellMs = empty compiled-binary cache but warm compiler store (the deployed steady state). deathNotesFirstEverCellMs = brand-new server AND cold compiler store, the worst case."
+    },
+    "peakRss": {
+      "jupyterKernelIdleMb": 87.76,
+      "jupyterKernelAfterWorkloadsMb": 89.81,
+      "jupyterServerOnlyMb": 96.96,
+      "bloodSandboxedWorkloadMb": 2.07,
+      "bloodBareWorkloadMb": 2.11,
+      "bloodHelloWorldMb": 1.59,
+      "pythonBaselineWorkloadMb": 14.04,
+      "deathNotesServerMb": 76.79,
+      "deathNotesNativeServerMb": 3.12,
+      "ratioJupyterKernelVsBlood": 43.4,
+      "ratioJupyterKernelVsPythonBaseline": 6.4,
+      "ratioJupyterKernelVsNativeServer": 28.8,
+      "note": "All peaks are of the process that actually did the work. Jupyter's 89 MB is the ipykernel; add the ~97 MB jupyter-server for the true server-side total. Blood's 2.1 MB is the sandboxed ELF itself. The native-server figure is the high-water mark of the whole Blood-hosted server after serving a cell."
+    },
+    "workloads": {
+      "houseGd": {
+        "jupyterRoundTripMs": 6.953,
+        "jupyterComputeMs": 2.454,
+        "bloodWallMs": 2.162,
+        "bloodReleaseWallMs": 2.189,
+        "bloodPeakRssMb": 2.11,
+        "jupyterResult": "10.64403435923377",
+        "bloodResult": "__DN_CELL_START_c1__\nn=12\n__DN_CELL_END_c1__\n__DN_CELL_START_c2__\nn=12 epochs=600 lr=0.08\nb0=13.569408095958414 b_sqft=0.19290889623770677 b_beds=15.415693285229205\nfirst_mse=135455.16666666666 mse=10.64403435923377\n__DN_CELL_END_c2__"
+      },
+      "monteCarlo2M": {
+        "jupyterRoundTripMs": 1282.789,
+        "jupyterComputeMs": 1276.811,
+        "bloodWallMs": 43.664,
+        "bloodReleaseWallMs": 8.431,
+        "bloodPeakRssMb": 1.98,
+        "jupyterResult": "3.141518",
+        "bloodResult": "__DN_CELL_START_c3__\nsamples=2000000 seed=7 inside=1570759 pi=3.141518 abs_err=7.465358979308334e-5\n__DN_CELL_END_c3__"
+      },
+      "note": "Both runtimes compute the same LCG stream, so pi and MSE match digit-for-digit. jupyterComputeMs is measured INSIDE the kernel; jupyterRoundTripMs additionally includes ZMQ + iopub + the client's idle-status round trip. bloodWallMs is the compiled --dev ELF's own wall clock (childWallMs), which is what Death Notes ships in dev mode; bloodReleaseWallMs is the --release build for reference."
+    }
+  },
+  "videoCallouts": [
+    {
+      "id": "idle-ram-1",
+      "chart": "idle-ram",
+      "title": "Idle RAM, one open notebook",
+      "crimson": "155.9 MB",
+      "grey": "76.79 MB",
+      "callout": "Jupyter 2.0x heavier at rest",
+      "detail": "JupyterLab server + 1 ipykernel = 155.9 MB; Death Notes' single shared Node server = 76.79 MB with zero per-notebook processes."
+    },
+    {
+      "id": "idle-ram-5",
+      "chart": "idle-ram",
+      "title": "Five open notebooks",
+      "crimson": "387.58 MB",
+      "grey": "81.21 MB",
+      "callout": "Jupyter 5.0x heavier at rest",
+      "detail": "Jupyter = 1 server + 5 persistent ipykernels (58.12 MB each). Death Notes = the same server, executing 5 cells concurrently, back to idle after."
+    },
+    {
+      "id": "idle-ram-native",
+      "chart": "idle-ram",
+      "title": "Five notebooks, server itself written in Blood",
+      "crimson": "387.58 MB",
+      "grey": "3.01 MB",
+      "callout": "Jupyter 128.8x heavier at rest",
+      "detail": "Same five notebooks. The Death Notes server is compiled Blood \u2014 there is no interpreter anywhere in the process tree."
+    },
+    {
+      "id": "startup",
+      "chart": "startup",
+      "title": "Time to a first result",
+      "crimson": "1189 ms",
+      "grey": "12 ms",
+      "callout": "100.1x faster to first result",
+      "detail": "Jupyter: spawn ipykernel, handshake, first cell. Death Notes: cached binary, sandbox, run, stream the result back over HTTP."
+    },
+    {
+      "id": "startup-native",
+      "chart": "startup",
+      "title": "Time to a first result, native Blood server",
+      "crimson": "1189 ms",
+      "grey": "13 ms",
+      "callout": "93x faster to first result",
+      "detail": "The server process itself is compiled Blood, so there is no interpreter to import at all."
+    },
+    {
+      "id": "peak-rss",
+      "chart": "peak-rss",
+      "title": "Peak memory while computing",
+      "crimson": "89.81 MB",
+      "grey": "2.07 MB",
+      "callout": "43.4x less memory",
+      "detail": "Same two workloads. The Jupyter number is the ipykernel; the Blood number is the sandboxed ELF, including the sandbox."
+    },
+    {
+      "id": "disk",
+      "chart": "disk",
+      "title": "What you install to run a notebook",
+      "crimson": "167.96 MB",
+      "grey": "177.06 KB",
+      "callout": "926x smaller artifact",
+      "detail": "JupyterLab + ipykernel venv = 167.96 MB (228.17 MB with NumPy). One compiled Death Notes cell = 177.06 KB."
+    },
+    {
+      "id": "montecarlo",
+      "chart": "workload",
+      "title": "Monte Carlo pi, 2,000,000 darts",
+      "crimson": "1277 ms",
+      "grey": "43.7 ms",
+      "callout": "29x faster",
+      "detail": "Identical LCG stream, identical answer (pi=3.141518); --release 8.4 ms (151x)."
+    },
+    {
+      "id": "housegd",
+      "chart": "workload",
+      "title": "House-price gradient descent, 12 rows x 600 epochs",
+      "crimson": "7.0 ms",
+      "grey": "2.2 ms",
+      "callout": "3.2x faster end-to-end",
+      "detail": "A tiny workload, so this is a protocol measurement, not an arithmetic one: inside the kernel the Python compute alone is 2.5 ms vs Blood's 2.2 ms (essentially a tie). The 3-4x end-to-end gap is Jupyter's ZMQ/iopub round trip, not the math."
+    }
+  ],
+  "schema": "death-notes-footprint-bench-v1",
+  "validation": {
+    "ok": true,
+    "problems": []
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "kind": "deathnote",
+  "metadata": {
+    "title": "Monte Carlo π Estimation",
+    "slug": "monte-carlo-pi",
+    "description": "Throw seeded darts at a unit quarter circle in pure Blood, chart convergence toward π, and plot the first 300 hits.",
+    "author": "Death Notes",
+    "tags": [
+      "simulation",
+      "numerics",
+      "charts"
+    ],
+    "bloodVersion": "0.0.26",
+    "createdAt": "2026-12-29T21:00:00Z",
+    "updatedAt": "2026-12-29T21:00:00Z"
+  },
+  "cells": [
+    {
+      "id": "c_mcintro01",
+      "type": "markdown",
+      "source": "# Monte Carlo π Estimation\n\nThrow darts at the unit square. The fraction that land inside the quarter circle `x² + y² ≤ 1` estimates `π / 4`, so `4 × hits / N` estimates `π`.\n\nThis notebook uses `std.rand.seeded(seed)` so a share link reproduces the same dart path. Defaults: `samples = 4000`, `seed = 7`.\n\nLanguage docs: [blood-lang.org](https://blood-lang.org)\n"
+    },
+    {
+      "id": "c_mcrun002",
+      "type": "code",
+      "source": "let samples: u64 = 4000\nlet seed: u64 = 7\n\n@derive(Copy)\npub struct Dart { x: f64, y: f64, inside: bool }\n\npub struct McOut {\n    estimate: f64\n    inside: u64\n    curve_n: Vec<u64>\n    curve_pi: Vec<f64>\n    darts: Vec<Dart>\n}\n\npriv fn simulate(samples: u64, seed: u64, keep: u64) -> McOut {\n    let rng = std.rand.seeded(seed)\n    let inside: u64 = 0\n    let curve_n: Vec<u64> = []\n    let curve_pi: Vec<f64> = []\n    let darts: Vec<Dart> = []\n    for i in 1..=samples {\n        let x = rng.unit()\n        let y = rng.unit()\n        let hit = x * x + y * y <= 1.0\n        if hit { inside += 1 }\n        if darts.len() < keep {\n            darts.push(Dart { x, y, inside: hit })\n        }\n        if i % 100 == 0 {\n            curve_n.push(i)\n            curve_pi.push(4.0 * inside.to_f64() / i.to_f64())\n        }\n    }\n    McOut {\n        estimate: 4.0 * inside.to_f64() / samples.to_f64()\n        inside\n        curve_n\n        curve_pi\n        darts\n    }\n}\n\nlet mc = simulate(samples, seed, 300)\nlet pi_hat = dn_fmt4(mc.estimate)\nlet pi_true = dn_fmt4(std.f64.PI)\nlet err = dn_fmt4(std.f64.abs(mc.estimate - std.f64.PI))\nstd.sys.Stdio.write_out(\"samples=$samples seed=$seed inside=${mc.inside}\\n\")?\nstd.sys.Stdio.write_out(\"pi_hat=$pi_hat  pi=$pi_true  abs_err=$err\\n\")?\n"
+    },
+    {
+      "id": "c_mcconv03",
+      "type": "code",
+      "source": "priv fn json_push_f64(mut json: str, x: f64, places: u64) {\n    json.push(dn_fmt(x, places))\n}\n\npriv fn convergence_json(ns: Vec<u64>, ys: Vec<f64>) -> str {\n    let json = \"{\\\"kind\\\":\\\"line\\\",\\\"title\\\":\\\"Monte Carlo pi convergence\\\",\\\"xLabel\\\":\\\"samples\\\",\\\"yLabel\\\":\\\"estimate\\\",\\\"refLineY\\\":{\\\"value\\\":3.14159,\\\"label\\\":\\\"π\\\"},\\\"series\\\":[{\\\"name\\\":\\\"estimate\\\",\\\"style\\\":\\\"line\\\",\\\"color\\\":\\\"accent\\\",\\\"points\\\":[\"\n    let i: u64 = 0\n    while i < ns.len() {\n        if i > 0 { json.push(\",\") }\n        json.push(\"[\")\n        json_push_f64(mut json, ns[i].to_f64(), 0)\n        json.push(\",\")\n        json_push_f64(mut json, ys[i], 4)\n        json.push(\"]\")\n        i += 1\n    }\n    json.push(\"]}]}\")\n    json\n}\n\nlet conv = convergence_json(mc.curve_n, mc.curve_pi)\ndn_chart(conv)?\nstd.sys.Stdio.write_out(\"convergence points=${mc.curve_n.len()}\\n\")?\n"
+    },
+    {
+      "id": "c_mcdarts04",
+      "type": "code",
+      "source": "priv fn dartboard_json(darts: Vec<Dart>) -> str {\n    let json = \"{\\\"kind\\\":\\\"scatter\\\",\\\"title\\\":\\\"unit-square dartboard\\\",\\\"xLabel\\\":\\\"x\\\",\\\"yLabel\\\":\\\"y\\\",\\\"series\\\":[{\\\"name\\\":\\\"inside\\\",\\\"style\\\":\\\"points\\\",\\\"color\\\":\\\"accent\\\",\\\"points\\\":[\"\n    let first_in = true\n    for d in darts {\n        if d.inside {\n            if !first_in { json.push(\",\") }\n            first_in = false\n            json.push(\"[\")\n            json_push_f64(mut json, d.x, 4)\n            json.push(\",\")\n            json_push_f64(mut json, d.y, 4)\n            json.push(\"]\")\n        }\n    }\n    json.push(\"]},{\\\"name\\\":\\\"outside\\\",\\\"style\\\":\\\"points\\\",\\\"color\\\":\\\"muted\\\",\\\"points\\\":[\")\n    let first_out = true\n    for d in darts {\n        if !d.inside {\n            if !first_out { json.push(\",\") }\n            first_out = false\n            json.push(\"[\")\n            json_push_f64(mut json, d.x, 4)\n            json.push(\",\")\n            json_push_f64(mut json, d.y, 4)\n            json.push(\"]\")\n        }\n    }\n    json.push(\"]}]}\")\n    json\n}\n\nlet board = dartboard_json(mc.darts)\ndn_chart(board)?\nstd.sys.Stdio.write_out(\"dartboard plotted first ${mc.darts.len()} darts\\n\")?\n"
+    },
+    {
+      "id": "c_mctable05",
+      "type": "code",
+      "source": "let table = \"{\\\"columns\\\":[{\\\"key\\\":\\\"metric\\\",\\\"label\\\":\\\"metric\\\",\\\"type\\\":\\\"str\\\"},{\\\"key\\\":\\\"value\\\",\\\"label\\\":\\\"value\\\",\\\"type\\\":\\\"str\\\"}],\\\"rows\\\":[{\\\"metric\\\":\\\"samples\\\",\\\"value\\\":\\\"$samples\\\"},{\\\"metric\\\":\\\"seed\\\",\\\"value\\\":\\\"$seed\\\"},{\\\"metric\\\":\\\"inside\\\",\\\"value\\\":\\\"${mc.inside}\\\"},{\\\"metric\\\":\\\"pi_hat\\\",\\\"value\\\":\\\"$pi_hat\\\"},{\\\"metric\\\":\\\"std.f64.PI\\\",\\\"value\\\":\\\"$pi_true\\\"},{\\\"metric\\\":\\\"abs_err\\\",\\\"value\\\":\\\"$err\\\"}]}\"\ndn_table(table)?\n"
+    },
+    {
+      "id": "c_mcnote06",
+      "type": "markdown",
+      "source": "# Why the error shrinks slowly\n\nMonte Carlo error falls like `1 / sqrt(N)`. Quadrupling `samples` halves the typical miss. The seed makes the notebook reproducible — important for Death Notes share links.\n\nRaise `samples` toward `20000` if you want a tighter estimate; keep `seed = 7` to compare apples to apples.\n"
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+namespace notebook
+
+// Death Notes footprint benchmark — the SAME two workloads that the Jupyter /
+// IPython kernel runs in `jupyter_workloads.py`, with a bit-identical 32-bit LCG
+// so the two runtimes are provably computing the same thing (same `inside`,
+// same `pi`, same MSE).
+//
+// Args: [samples] [epochs]
+//   defaults: samples = 2_000_000, epochs = 600
+
+@derive(Copy)
+priv struct House { sqft: f64, beds: f64, price_k: f64 }
+
+@derive(Copy)
+priv struct Model { b0: f64, b_sqft: f64, b_beds: f64 }
+
+priv fn lcg_next(state: u64) -> u64 {
+    let a = std.u64.wrapping_mul(state, 1664525)
+    let b = std.u64.wrapping_add(a, 1013904223)
+    b % 4294967296
+}
+
+priv fn lcg_unit(state: u64) -> f64 {
+    state.to_f64() / 4294967296.0
+}
+
+priv fn dataset() -> Vec<House> {
+    [
+        House { sqft: 720.0, beds: 1.0, price_k: 168.0 }
+        House { sqft: 850.0, beds: 2.0, price_k: 205.0 }
+        House { sqft: 980.0, beds: 2.0, price_k: 232.0 }
+        House { sqft: 1100.0, beds: 3.0, price_k: 268.0 }
+        House { sqft: 1240.0, beds: 3.0, price_k: 301.0 }
+        House { sqft: 1380.0, beds: 3.0, price_k: 329.0 }
+        House { sqft: 1500.0, beds: 3.0, price_k: 355.0 }
+        House { sqft: 1650.0, beds: 4.0, price_k: 392.0 }
+        House { sqft: 1820.0, beds: 4.0, price_k: 428.0 }
+        House { sqft: 1980.0, beds: 4.0, price_k: 461.0 }
+        House { sqft: 2150.0, beds: 5.0, price_k: 505.0 }
+        House { sqft: 2400.0, beds: 5.0, price_k: 548.0 }
+    ]
+}
+
+priv fn predict(m: Model, h: House) -> f64 {
+    m.b0 + m.b_sqft * h.sqft + m.b_beds * h.beds
+}
+
+priv fn mse(m: Model, data: Vec<House>) -> f64 {
+    let s: f64 = 0.0
+    for h in data {
+        let e = predict(m, h) - h.price_k
+        s += e * e
+    }
+    s / data.len().to_f64()
+}
+
+priv fn gd(data: Vec<House>, lr: f64, epochs: u64) -> (Model, f64, f64) {
+    let b0: f64 = 0.0
+    let b1: f64 = 0.0
+    let b2: f64 = 0.0
+    let n = data.len().to_f64()
+    let sqft_scale: f64 = 1000.0
+    let beds_scale: f64 = 5.0
+    let first = mse(Model { b0, b_sqft: b1, b_beds: b2 }, data)
+    for _epoch in 0..epochs {
+        let g0: f64 = 0.0
+        let g1: f64 = 0.0
+        let g2: f64 = 0.0
+        for h in data {
+            let xs = h.sqft / sqft_scale
+            let xb = h.beds / beds_scale
+            let yhat = b0 + b1 * xs + b2 * xb
+            let e = yhat - h.price_k
+            g0 += e
+            g1 += e * xs
+            g2 += e * xb
+        }
+        b0 -= lr * (2.0 * g0 / n)
+        b1 -= lr * (2.0 * g1 / n)
+        b2 -= lr * (2.0 * g2 / n)
+    }
+    let model = Model { b0, b_sqft: b1 / sqft_scale, b_beds: b2 / beds_scale }
+    let last = mse(model, data)
+    (model, first, last)
+}
+
+priv fn monte_carlo_pi(samples: u64, seed: u64) -> (f64, u64) {
+    let state = seed % 4294967296
+    let inside: u64 = 0
+    for _i in 0..samples {
+        state = lcg_next(state)
+        let x = lcg_unit(state)
+        state = lcg_next(state)
+        let y = lcg_unit(state)
+        if x * x + y * y <= 1.0 {
+            inside += 1
+        }
+    }
+    (4.0 * inside.to_f64() / samples.to_f64(), inside)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    let samples: u64 = if args.len() > 0 { std.num.parse_u64(args[0])? } else { 2000000 }
+    let epochs: u64 = if args.len() > 1 { std.num.parse_u64(args[1])? } else { 600 }
+    // mode: 0 = both, 1 = house GD only, 2 = Monte Carlo only (per-cell timing)
+    let mode: u64 = if args.len() > 2 { std.num.parse_u64(args[2])? } else { 0 }
+
+    if mode == 0 || mode == 1 {
+        std.sys.Stdio.write_out("__DN_CELL_START_c1__\n")?
+        let data = dataset()
+        std.sys.Stdio.write_out("n=${data.len()}\n")?
+        std.sys.Stdio.write_out("__DN_CELL_END_c1__\n")?
+
+        std.sys.Stdio.write_out("__DN_CELL_START_c2__\n")?
+        let lr: f64 = 0.08
+        let fit = gd(data, lr, epochs)
+        let model = fit.0
+        let first = fit.1
+        let last = fit.2
+        let b0s = model.b0
+        let b1s = model.b_sqft
+        let b2s = model.b_beds
+        std.sys.Stdio.write_out("n=12 epochs=$epochs lr=$lr\n")?
+        std.sys.Stdio.write_out("b0=$b0s b_sqft=$b1s b_beds=$b2s\n")?
+        std.sys.Stdio.write_out("first_mse=$first mse=$last\n")?
+        std.sys.Stdio.write_out("__DN_CELL_END_c2__\n")?
+    }
+
+    if mode == 0 || mode == 2 {
+        std.sys.Stdio.write_out("__DN_CELL_START_c3__\n")?
+        let mc = monte_carlo_pi(samples, 7)
+        let pi = mc.0
+        let inside = mc.1
+        let err = std.f64.abs(pi - std.f64.PI)
+        std.sys.Stdio.write_out("samples=$samples seed=7 inside=$inside pi=$pi abs_err=$err\n")?
+        std.sys.Stdio.write_out("__DN_CELL_END_c3__\n")?
+    }
+    0
+}

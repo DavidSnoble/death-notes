@@ -1,0 +1,101 @@
+namespace deathnotes_server
+
+priv fn load_cfg() -> Cfg needs { std.sys.Env, std.sys.Fs } {
+    let port_s = env_or("PORT", "8819")
+    let port = (std.num.parse_u64(port_s) ?? 8819).to_u16()
+    let site = env_or("SITE_ROOT", "./dist")
+    let notebooks = env_or("NOTEBOOKS_DIR", "./notebooks")
+    let cache = env_or("CACHE_DIR", "/tmp/death-notes-cache/bins")
+    let blood_home = env_or("BLOOD_HOME", "/home/dsnoble/.blood")
+    let compiler_db = env_or("COMPILER_DB", "")
+    let db = if compiler_db.is_empty() {
+        let parent = std.path.parent(cache) ?? "/tmp/death-notes-cache"
+        std.path.join(parent, "db")
+    } else { compiler_db }
+    let prelude_path = env_or("PRELUDE_PATH", "")
+    Cfg {
+        port,
+        site_root: std.path.resolve(site) ?? site,
+        notebooks_dir: std.path.resolve(notebooks) ?? notebooks,
+        cache_dir: cache,
+        compiler_db: db,
+        blood_home,
+        prelude_path,
+    }
+}
+
+priv fn load_prelude(cfg: Cfg) -> str needs { std.sys.Fs } {
+    if !cfg.prelude_path.is_empty() {
+        match fs_read_text(cfg.prelude_path) {
+            .Some(s) => return s,
+            .None => {},
+        }
+    }
+    let candidates = [
+        "./blood-server/dn.blood",
+        "./dn.blood",
+        "./server/prelude/dn.blood",
+        "/home/dsnoble/.t3/scratch/2026-12-29-i-want-you-to-swarm-579476be/blood-server/dn.blood",
+    ]
+    for p in candidates {
+        match fs_read_text(p) {
+            .Some(s) => return s,
+            .None => {},
+        }
+    }
+    ""
+}
+
+layer App.Kernel(st: Shared<Mutex<KernelState>>): http.App needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock, std.sys.Env } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/api/health", 1)?
+        b.add(.Get, "/api/notebooks", 2)?
+        b.add(.Get, "/api/notebooks/{slug}", 3)?
+        b.add(.Post, "/api/check", 4)?
+        b.add(.Post, "/api/execute", 5)?
+        b.add(.Get, "/api/jobs/{jobId}/events", 6)?
+        b.add(.Post, "/api/cancel", 7)?
+        b.add(.Post, "/api/restart", 8)?
+        b.add(.Get, "/*fallback", 9)?
+        b.add(.Post, "/*fallback", 10)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        st.with_mutex { mut s => handle_request(mut s, mut req) }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { std.sys.Host } {
+        let cfg = load_cfg()
+        let _ = fs_mkdir(cfg.cache_dir)
+        let _ = fs_mkdir(cfg.compiler_db)
+        let prelude = load_prelude(cfg)
+        let state = KernelState {
+            cfg: cfg.clone(),
+            prelude,
+            jobs: Map.new(),
+            sessions: Map.new(),
+            rate: Map.new(),
+            busy: false,
+        }
+        let owned = Shared.new_mutex(state)
+        let shared = owned.share()
+        let port = cfg.port
+        let code = provide { App.Kernel(shared) } {
+            try {
+                let msg = "death notes blood-native kernel on http://127.0.0.1:"
+                std.text.push_u64(mut msg, port.to_u64())
+                msg.push("\n")
+                std.sys.Stdio.write_out(msg)?
+                http.serve(port)?
+                0
+            } catch {
+                _ => 1,
+            }
+        }
+        Shared.release_mutex(move shared)
+        Shared.release_mutex(move owned)
+        code
+    }
+}

@@ -1,0 +1,272 @@
+namespace deathnotes_server
+
+priv const BWRAP: str = "/usr/bin/bwrap"
+priv const PRLIMIT: str = "/usr/bin/prlimit"
+priv const TIMEOUT: str = "/usr/bin/timeout"
+
+priv fn add_args(mut cmd: std.sys.Command, args: Vec<str>) {
+    for a in args { std.sys.arg(mut cmd, a) }
+}
+
+priv fn compile_bwrap(workdir: str, dbdir: str, blood_home: str) -> Vec<str> {
+    [
+        "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+        "--ro-bind", "/usr", "/usr",
+        "--ro-bind", "/lib", "/lib",
+        "--ro-bind", "/lib64", "/lib64",
+        "--ro-bind", "/bin", "/bin",
+        "--ro-bind", blood_home.clone(), "/opt/blood",
+        "--bind", dbdir.clone(), "/opt/dn-db",
+        "--proc", "/proc",
+        "--dev", "/dev",
+        "--tmpfs", "/tmp",
+        "--bind", workdir.clone(), "/work",
+        "--chdir", "/work",
+        "--setenv", "HOME", "/work",
+        "--setenv", "PATH", "/opt/blood/bin:/usr/bin:/bin",
+    ]
+}
+
+priv fn exec_bwrap(execdir: str) -> Vec<str> {
+    [
+        "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+        "--ro-bind", "/usr", "/usr",
+        "--ro-bind", "/lib", "/lib",
+        "--ro-bind", "/lib64", "/lib64",
+        "--ro-bind", "/bin", "/bin",
+        "--proc", "/proc",
+        "--dev", "/dev",
+        "--tmpfs", "/tmp",
+        "--bind", execdir.clone(), "/work",
+        "--chdir", "/work",
+    ]
+}
+
+priv fn run_cmd(program: str, args: Vec<str>, timeout_ms: u64) -> std.sys.Output needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    add_args(mut cmd, args)
+    std.sys.timeout(mut cmd, timeout_ms * 1000000)
+    run_status(cmd)
+}
+
+priv fn exit_code(out: std.sys.Output) -> u64 {
+    match out.status {
+        .Code(c) => c.to_u64(),
+        .Signal(_) => 1,
+        .Unknown => 127,
+    }
+}
+
+priv fn cap_text(s: str) -> str {
+    if s.len() <= MAX_OUTPUT { s.clone() } else { s[0..s.floor_char_boundary(MAX_OUTPUT)].clone() }
+}
+
+priv fn materialize(stitch: Stitch, workdir: str) -> bool needs { std.sys.Fs } {
+    if !fs_mkdir(workdir) { return false }
+    if !fs_write_text(std.path.join(workdir, "package.blood"), stitch.package_blood) { return false }
+    if !fs_write_text(std.path.join(workdir, "dn.blood"), stitch.dn_blood) { return false }
+    if !fs_write_text(std.path.join(workdir, "main.blood"), stitch.main_blood) { return false }
+    true
+}
+
+priv fn source_bytes(cells: Vec<CellIn>) -> u64 {
+    let n: u64 = 0
+    for c in cells { n += c.source.len() }
+    n
+}
+
+priv fn fail_result(diagnostics: Vec<Diagnostic>, cell_ids: Vec<str>, compile_ms: u64, run_ms: u64, cached: bool, error: str, status: str, stdout: str, stderr: str) -> RunResult {
+    let parsed = parse_stdout(stdout)
+    let use_stderr = if diagnostics.len() > 0 { "" } else { stderr.clone() }
+    let cells = build_cell_results(cell_ids, parsed, use_stderr, diagnostics.clone(), status, compile_ms + run_ms, error)
+    RunResult {
+        ok: false,
+        status: status.clone(),
+        diagnostics: diagnostics.clone(),
+        cell_results: cells,
+        compile_ms,
+        run_ms,
+        cached,
+        error: error.clone(),
+    }
+}
+
+pub fn check_cells(cfg: Cfg, prelude: str, cells: Vec<CellIn>, target: str) -> (bool, Vec<Diagnostic>) needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    let mode = if target.is_empty() { "all" } else { "cell" }
+    let stitch = stitch_notebook(cells, prelude, mode, target)
+    if !stitch.ok { return (false, stitch.errors) }
+    if cells.len() > MAX_CELLS || source_bytes(cells) > MAX_SOURCE_BYTES {
+        return (false, [diag_error("too_large", "Notebook exceeds source or cell limits.", "", false, 1, 1)])
+    }
+    let workdir = "/tmp/dn-check-"
+    workdir.push(hex_id(""))
+    let _ = fs_mkdir(cfg.cache_dir)
+    let _ = fs_mkdir(cfg.compiler_db)
+    if !materialize(stitch, workdir) {
+        fs_rm_tree(workdir)
+        return (false, [diag_error("check_failed", "could not materialize notebook", "", false, 1, 1)])
+    }
+    let args = compile_bwrap(workdir, cfg.compiler_db, cfg.blood_home)
+    args.push(PRLIMIT.clone())
+    args.push("--as=2147483648")
+    args.push("--cpu=15")
+    args.push("--nofile=256")
+    args.push("--fsize=33554432")
+    args.push("--")
+    args.push(TIMEOUT.clone())
+    args.push("15")
+    args.push("blood")
+    args.push("--db")
+    args.push("/opt/dn-db")
+    args.push("--json")
+    args.push("check")
+    let out = run_cmd(BWRAP, args, 16000)
+    let blob = out.stdout.clone()
+    blob.push("\n")
+    blob.push(out.stderr)
+    let diagnostics = stitch.errors.clone()
+    for d in parse_diagnostics(blob, stitch.line_map) { diagnostics.push(d.clone()) }
+    let code = exit_code(out)
+    let ok = code == 0
+    for d in diagnostics {
+        if d.severity == "error" { ok = false }
+    }
+    if !ok && diagnostics.len() == 0 {
+        let msg = if !out.stderr.is_empty() { out.stderr.clone() } else if !out.stdout.is_empty() { out.stdout.clone() } else { "blood check failed" }
+        diagnostics.push(diag_error("check_failed", msg, "", false, 1, 1))
+    }
+    fs_rm_tree(workdir)
+    (ok, diagnostics)
+}
+
+pub fn run_notebook(cfg: Cfg, prelude: str, cells: Vec<CellIn>, mode: str, target: str, timeout_ms: u64) -> RunResult needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    let timeout = clamp_timeout(timeout_ms)
+    let timeout_sec = if timeout / 1000 == 0 { 1 } else { (timeout + 999) / 1000 }
+    let stitch = stitch_notebook(cells, prelude, mode, target)
+    if cells.len() > MAX_CELLS || source_bytes(cells) > MAX_SOURCE_BYTES {
+        return fail_result([diag_error("too_large", "Notebook exceeds source or cell limits.", "", false, 1, 1)], stitch.cell_ids, 0, 0, false, "notebook too large", "error", "", "")
+    }
+    if !stitch.ok {
+        let err = "reserved_main"
+        for e in stitch.errors {
+            if e.severity == "error" { err = e.message.clone() }
+        }
+        return fail_result(stitch.errors, stitch.cell_ids, 0, 0, false, err, "error", "", "")
+    }
+
+    let t0 = now_ms()
+    let workdir = "/tmp/dn-run-"
+    workdir.push(hex_id(""))
+    let execdir = "/tmp/dn-exec-"
+    execdir.push(hex_id(""))
+    let _ = fs_mkdir(cfg.cache_dir)
+    let _ = fs_mkdir(cfg.compiler_db)
+    let _ = fs_mkdir(workdir)
+    let _ = fs_mkdir(execdir)
+    if !materialize(stitch, workdir) {
+        fs_rm_tree(workdir)
+        fs_rm_tree(execdir)
+        return fail_result(stitch.errors, stitch.cell_ids, 0, 0, false, "materialize failed", "error", "", "")
+    }
+
+    let bin_cache = std.path.join(cfg.cache_dir, stitch.sha256)
+    let have_cache = std.sys.Fs.exists(bin_cache) ?? false
+    let cached = have_cache
+    let compile_ms: u64 = 0
+    if have_cache {
+        compile_ms = now_ms() - t0
+    } else {
+        let args = compile_bwrap(workdir, cfg.compiler_db, cfg.blood_home)
+        args.push(PRLIMIT.clone())
+        args.push("--as=2147483648")
+        args.push("--cpu=15")
+        args.push("--nofile=256")
+        args.push("--fsize=33554432")
+        args.push("--")
+        args.push(TIMEOUT.clone())
+        args.push("15")
+        args.push("blood")
+        args.push("--db")
+        args.push("/opt/dn-db")
+        args.push("build")
+        args.push("notebook.main")
+        args.push("--dev")
+        args.push("--offline")
+        args.push("-o")
+        args.push("/work/app")
+        let compiled = run_cmd(BWRAP, args, 16000)
+        compile_ms = now_ms() - t0
+        let app_path = std.path.join(workdir, "app")
+        let built = std.sys.Fs.exists(app_path) ?? false
+        if exit_code(compiled) != 0 || !built {
+            let blob = compiled.stdout.clone()
+            blob.push("\n")
+            blob.push(compiled.stderr)
+            let diagnostics = stitch.errors.clone()
+            for d in parse_diagnostics(blob, stitch.line_map) { diagnostics.push(d.clone()) }
+            if diagnostics.len() == 0 {
+                let msg = if !compiled.stderr.is_empty() { compiled.stderr.clone() } else if !compiled.stdout.is_empty() { compiled.stdout.clone() } else { "compile failed" }
+                let cell = if stitch.cell_ids.len() > 0 { stitch.cell_ids[0].clone() } else { "" }
+                diagnostics.push(diag_error("compile_failed", msg, cell, stitch.cell_ids.len() > 0, 1, 1))
+            }
+            fs_rm_tree(workdir)
+            fs_rm_tree(execdir)
+            return fail_result(diagnostics, stitch.cell_ids, compile_ms, 0, false, "compile failed", "error", compiled.stdout, compiled.stderr)
+        }
+        let _ = fs_copy(app_path, bin_cache)
+        chmod_755(bin_cache)
+    }
+
+    let exec_app = std.path.join(execdir, "app")
+    let _ = fs_copy(bin_cache, exec_app)
+    chmod_755(exec_app)
+
+    let t1 = now_ms()
+    let eargs = exec_bwrap(execdir)
+    eargs.push(PRLIMIT.clone())
+    eargs.push("--as=268435456")
+    eargs.push("--cpu=5")
+    eargs.push("--nofile=64")
+    eargs.push("--fsize=262144")
+    eargs.push("--")
+    eargs.push(TIMEOUT.clone())
+    let ts = ""
+    std.text.push_u64(mut ts, timeout_sec)
+    eargs.push(ts.clone())
+    eargs.push("/work/app")
+    let ran = run_cmd(BWRAP, eargs, timeout + 1500)
+    let run_ms = now_ms() - t1
+    let stdout = cap_text(ran.stdout)
+    let stderr = cap_text(ran.stderr)
+    let truncated = ran.stdout.len() + ran.stderr.len() > MAX_OUTPUT
+    let timed_out = ran.timed_out || exit_code(ran) == 124
+    let parsed = parse_stdout(stdout)
+    let runtime_error = if truncated { "output exceeded 262144 bytes" }
+        else if timed_out {
+            let m = "timed out after "
+            m.push(ts)
+            m.push("s")
+            m
+        } else if exit_code(ran) != 0 {
+            if !stderr.trim().is_empty() { stderr.trim() } else {
+                let m = "exit "
+                std.text.push_u64(mut m, exit_code(ran))
+                m
+            }
+        } else { "" }
+
+    let status = if runtime_error.is_empty() { "ok" } else { "error" }
+    let cells_out = build_cell_results(stitch.cell_ids, parsed, stderr, stitch.errors, status, compile_ms + run_ms, runtime_error)
+    fs_rm_tree(workdir)
+    fs_rm_tree(execdir)
+    RunResult {
+        ok: runtime_error.is_empty(),
+        status,
+        diagnostics: stitch.errors,
+        cell_results: cells_out,
+        compile_ms,
+        run_ms,
+        cached,
+        error: runtime_error,
+    }
+}

@@ -1,0 +1,465 @@
+namespace deathnotes_server
+
+priv fn is_cell_token(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn parse_start(line: str) -> str {
+    let p = "__DN_CELL_START_"
+    let s = "__"
+    if line.starts_with(p) && line.ends_with(s) && line.len() > p.len() + s.len() {
+        let id = line[p.len()..line.len() - 2]
+        if is_cell_token(id) { return id.clone() }
+    }
+    ""
+}
+
+priv fn parse_end(line: str) -> str {
+    let p = "__DN_CELL_END_"
+    if line.starts_with(p) && line.ends_with("__") && line.len() > p.len() + 2 {
+        let id = line[p.len()..line.len() - 2]
+        if is_cell_token(id) { return id.clone() }
+    }
+    ""
+}
+
+priv fn split_mime(line: str, prefix: str) -> Option<(str, str)> {
+    if !line.starts_with(prefix) { return .None }
+    let rest = line[prefix.len()..line.len()]
+    match find_str(rest, ":") {
+        .Some(at) => {
+            if at == 0 { return .None }
+            let mime = rest[0..at].clone()
+            let payload = rest[at + 1..rest.len()].clone()
+            .Some((mime, payload))
+        },
+        .None => .None,
+    }
+}
+
+priv fn decode_b64(b64: str) -> str {
+    try {
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(b64), .Standard)?
+        std.text.from_utf8_lossy(bytes)
+    } catch {
+        std.Malformed { .. } => "",
+    }
+}
+
+priv fn json_mime(mime: str) -> bool {
+    mime == "application/json" || mime == "application/vnd.deathnotes.table+json" || mime == "application/vnd.deathnotes.chart+json" || mime == "application/vnd.deathnotes.diagnostic+json"
+}
+
+pub fn parse_stdout(stdout: str) -> ParsedStdout {
+    let lines = stdout.split("\n")
+    let use_lines = if lines.len() > 0 && lines[lines.len() - 1].is_empty() { lines.slice(0, lines.len() - 1) } else { lines }
+    let cells: Map<str, ParsedCell> = Map.new()
+    let order: Vec<str> = []
+    let current = ""
+    let line_buckets: Map<str, Vec<str>> = Map.new()
+
+    for line in use_lines {
+        let start = parse_start(line)
+        if !start.is_empty() {
+            current = start.clone()
+            if !cells.contains(current) {
+                cells.insert(current.clone(), ParsedCell { cell_id: current.clone(), stdout: "", displays: [] })
+                order.push(current.clone())
+                line_buckets.insert(current.clone(), [])
+            }
+            continue
+        }
+        let end = parse_end(line)
+        if !end.is_empty() {
+            current = ""
+            continue
+        }
+        if current.is_empty() { continue }
+        if !cells.contains(current) {
+            cells.insert(current.clone(), ParsedCell { cell_id: current.clone(), stdout: "", displays: [] })
+            order.push(current.clone())
+            line_buckets.insert(current.clone(), [])
+        }
+        match split_mime(line, "__DN_MIME__:") {
+            .Some(pair) => {
+                match cells.lookup(current) {
+                    .Some(cell) => {
+                        cell.displays.push(DisplayHit { mime: pair.0, payload: pair.1 })
+                        cells.insert(current.clone(), cell)
+                    },
+                    .None => {},
+                }
+                continue
+            },
+            .None => {},
+        }
+        match split_mime(line, "__DN_MIME_B64__:") {
+            .Some(pair) => {
+                match cells.lookup(current) {
+                    .Some(cell) => {
+                        cell.displays.push(DisplayHit { mime: pair.0, payload: decode_b64(pair.1) })
+                        cells.insert(current.clone(), cell)
+                    },
+                    .None => {},
+                }
+                continue
+            },
+            .None => {},
+        }
+        match line_buckets.lookup(current) {
+            .Some(bucket) => {
+                bucket.push(line.clone())
+                line_buckets.insert(current.clone(), bucket)
+            },
+            .None => {},
+        }
+    }
+
+    for id in order {
+        match cells.lookup(id) {
+            .Some(cell) => {
+                match line_buckets.lookup(id) {
+                    .Some(bucket) => {
+                        if bucket.len() > 0 {
+                            let joined = std.text.join(bucket, "\n")
+                            joined.push("\n")
+                            cell.stdout = joined
+                        }
+                    },
+                    .None => {},
+                }
+                cells.insert(id.clone(), cell)
+            },
+            .None => {},
+        }
+    }
+    ParsedStdout { cells, order }
+}
+
+priv fn find_at(text: str) -> Option<(str, u64, u64)> {
+    match find_str(text, "at ") {
+        .Some(at) => {
+            let rest = text[at + 3..text.len()]
+            match find_str(rest, ":") {
+                .Some(c1) => {
+                    let file = rest[0..c1].clone()
+                    let after = rest[c1 + 1..rest.len()]
+                    match find_str(after, ":") {
+                        .Some(c2) => {
+                            let line_s = after[0..c2].clone()
+                            let col_rest = after[c2 + 1..after.len()].clone()
+                            let col_s = take_digits(col_rest)
+                            let line = std.num.parse_u64(line_s) ?? 1
+                            let col = std.num.parse_u64(col_s) ?? 1
+                            .Some((file, line, col))
+                        },
+                        .None => .None,
+                    }
+                },
+                .None => .None,
+            }
+        },
+        .None => .None,
+    }
+}
+
+priv fn take_digits(s: str) -> str {
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { break }
+        i += 1
+    }
+    if i == 0 { "1" } else { s[0..i].clone() }
+}
+
+priv fn rejected_code(text: str) -> str {
+    match find_str(text, "rejected ") {
+        .Some(at) => {
+            let rest = text[at + 9..text.len()]
+            match find_str(rest, ":") {
+                .Some(c) => rest[0..c].clone(),
+                .None => "error",
+            }
+        },
+        .None => "error",
+    }
+}
+
+priv fn rejected_message(text: str) -> str {
+    match find_str(text, "rejected ") {
+        .Some(at) => {
+            let rest = text[at + 9..text.len()]
+            match find_str(rest, ": ") {
+                .Some(c) => {
+                    let msg = rest[c + 2..rest.len()].clone()
+                    match find_str(msg, " at ") {
+                        .Some(a) => msg[0..a].trim(),
+                        .None => {
+                            let ls = msg.lines()
+                            if ls.len() > 0 { ls[0].clone() } else { msg.clone() }
+                        },
+                    }
+                },
+                .None => {
+                    let ls = text.lines()
+                    if ls.len() > 0 { ls[0].clone() } else { text.clone() }
+                },
+            }
+        },
+        .None => {
+            let ls = text.lines()
+            if ls.len() > 0 { ls[0].clone() } else { text.clone() }
+        },
+    }
+}
+
+pub fn parse_diagnostic_string(rendered: str, line_map: Map<u64, LineMapEntry>) -> Diagnostic {
+    let code = rejected_code(rendered)
+    let message = rejected_message(rendered)
+    let severity = if rendered.contains("warning") && !rendered.contains("rejected") { "warning" } else { "error" }
+    let cell_id = ""
+    let has_cell = false
+    let line: u64 = 1
+    let column: u64 = 1
+    match find_at(rendered) {
+        .Some(info) => {
+            line = info.1
+            column = info.2
+            let file = info.0
+            let is_main = file == "main.blood" || file.ends_with("/main.blood") || file == "main"
+            if is_main {
+                match line_map.lookup(info.1) {
+                    .Some(mapped) => {
+                        cell_id = mapped.cell_id.clone()
+                        has_cell = true
+                        line = mapped.cell_line
+                        if mapped.kind == "stmt" && column > 4 { column -= 4 }
+                        if column < 1 { column = 1 }
+                    },
+                    .None => {},
+                }
+            }
+        },
+        .None => {},
+    }
+    Diagnostic { severity, code, message, cell_id, has_cell, line, column, rendered: rendered.clone() }
+}
+
+pub fn parse_diagnostics(input: str, line_map: Map<u64, LineMapEntry>) -> Vec<Diagnostic> {
+    let out: Vec<Diagnostic> = []
+    let trimmed = input.trim()
+    if trimmed.is_empty() { return out }
+    match json_parse(trimmed) {
+        .Some(v) => {
+            match json_get(v, "diagnostics") {
+                .Some(list) => {
+                    if list.is_array() {
+                        for i in 0..list.len() {
+                            match json_at(list, i) {
+                                .Some(item) => {
+                                    match item.as_str() {
+                                        .Some(s) => {
+                                            if !s.trim().is_empty() { out.push(parse_diagnostic_string(s, line_map)) }
+                                        },
+                                        .None => {},
+                                    }
+                                },
+                                .None => {},
+                            }
+                        }
+                        return out
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    if trimmed.contains("rejected ") || trimmed.contains("at ") {
+        // split on compiler stage headers if present
+        let chunks = trimmed.split("\n[")
+        if chunks.len() > 1 {
+            for i in 0..chunks.len() {
+                let chunk = if i == 0 { chunks[i].clone() } else {
+                    let c = "["
+                    c.push(chunks[i])
+                    c
+                }
+                let t = chunk.trim()
+                if !t.is_empty() { out.push(parse_diagnostic_string(t, line_map)) }
+            }
+            return out
+        }
+        out.push(parse_diagnostic_string(trimmed, line_map))
+    }
+    out
+}
+
+priv fn write_display_output(mut w: std.json.Writer, mime: str, payload: str) {
+    w.begin_object()
+    w.field_str("outputType", "display")
+    w.key("data")
+    w.begin_object()
+    w.field_str("text/plain", payload)
+    if json_mime(mime) {
+        match json_parse(payload) {
+            .Some(v) => w.field(mime, v),
+            .None => w.field_str(mime, payload),
+        }
+    } else {
+        w.field_str(mime, payload)
+    }
+    w.end_object()
+    w.end_object()
+}
+
+pub fn build_cell_results(cell_ids: Vec<str>, parsed: ParsedStdout, stderr: str, diagnostics: Vec<Diagnostic>, status: str, duration_ms: u64, error: str) -> Vec<CellResult> {
+    let results: Vec<CellResult> = []
+    for cell_id in cell_ids {
+        let bucket = match parsed.cells.lookup(cell_id) {
+            .Some(c) => c,
+            .None => ParsedCell { cell_id: cell_id.clone(), stdout: "", displays: [] },
+        }
+        let cell_diags: Vec<Diagnostic> = []
+        let has_err = false
+        for d in diagnostics {
+            if d.has_cell && d.cell_id == cell_id {
+                cell_diags.push(d.clone())
+                if d.severity == "error" { has_err = true }
+            }
+        }
+        let cell_status = if status == "cancelled" { "cancelled" }
+            else if has_err || (!error.is_empty() && status != "ok") { "error" }
+            else { status.clone() }
+        let w = std.json.Writer.new()
+        w.begin_array()
+        if !bucket.stdout.is_empty() {
+            w.begin_object()
+            w.field_str("outputType", "stream")
+            w.key("data")
+            w.begin_object()
+            w.field_str("text/plain", bucket.stdout)
+            w.end_object()
+            w.end_object()
+        }
+        for disp in bucket.displays {
+            write_display_output(mut w, disp.mime, disp.payload)
+        }
+        for d in cell_diags {
+            w.begin_object()
+            w.field_str("outputType", "diagnostic")
+            w.key("data")
+            w.begin_object()
+            w.key("application/vnd.deathnotes.diagnostic+json")
+            write_diag(mut w, d)
+            let plain = if d.rendered.is_empty() { d.message.clone() } else { d.rendered.clone() }
+            w.field_str("text/plain", plain)
+            w.end_object()
+            w.end_object()
+        }
+        if cell_status == "error" && cell_diags.len() == 0 && !error.is_empty() {
+            w.begin_object()
+            w.field_str("outputType", "error")
+            w.key("data")
+            w.begin_object()
+            w.field_str("text/plain", error)
+            w.end_object()
+            w.end_object()
+        }
+        w.end_array()
+        results.push(CellResult {
+            cell_id: cell_id.clone(),
+            status: cell_status,
+            stdout: bucket.stdout.clone(),
+            stderr: "",
+            duration_ms,
+            outputs_json: w.finish(),
+            diagnostics: cell_diags,
+        })
+    }
+    if !stderr.is_empty() && results.len() > 0 {
+        let last_i = results.len() - 1
+        let last = results[last_i].clone()
+        last.stderr = stderr.clone()
+        // append stderr output
+        match json_parse(last.outputs_json) {
+            .Some(arr) => {
+                let w = std.json.Writer.new()
+                w.begin_array()
+                if arr.is_array() {
+                    for i in 0..arr.len() {
+                        match json_at(arr, i) {
+                            .Some(v) => w.value(v),
+                            .None => {},
+                        }
+                    }
+                }
+                w.begin_object()
+                w.field_str("outputType", "stderr")
+                w.key("data")
+                w.begin_object()
+                w.field_str("text/stderr", stderr)
+                w.field_str("text/plain", stderr)
+                w.end_object()
+                w.end_object()
+                w.end_array()
+                last.outputs_json = w.finish()
+            },
+            .None => {},
+        }
+        // Vec index assignment
+        let rebuilt: Vec<CellResult> = []
+        for i in 0..results.len() {
+            if i == last_i { rebuilt.push(last.clone()) } else { rebuilt.push(results[i].clone()) }
+        }
+        return rebuilt
+    }
+    results
+}
+
+pub fn write_cell_result(mut w: std.json.Writer, cell: CellResult) {
+    w.begin_object()
+    w.field_str("cellId", cell.cell_id)
+    w.field_str("status", cell.status)
+    w.field_str("stdout", cell.stdout)
+    w.field_str("stderr", cell.stderr)
+    w.field_u64("durationMs", cell.duration_ms)
+    w.key("outputs")
+    if !writer_raw(mut w, cell.outputs_json) {
+        w.begin_array()
+        w.end_array()
+    }
+    w.key("diagnostics")
+    w.begin_array()
+    for d in cell.diagnostics { write_diag(mut w, d) }
+    w.end_array()
+    w.end_object()
+}
+
+pub fn encode_run_result(job_id: str, result: RunResult) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("ok", result.ok)
+    w.field_str("jobId", job_id)
+    w.field_str("status", result.status)
+    w.key("cellResults")
+    w.begin_array()
+    for c in result.cell_results { write_cell_result(mut w, c) }
+    w.end_array()
+    w.key("diagnostics")
+    w.begin_array()
+    for d in result.diagnostics { write_diag(mut w, d) }
+    w.end_array()
+    w.field_bool("cached", result.cached)
+    w.field_u64("compileMs", result.compile_ms)
+    w.field_u64("runMs", result.run_ms)
+    w.end_object()
+    w.finish()
+}

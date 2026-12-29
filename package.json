@@ -1,0 +1,39 @@
+{
+  "name": "death-notes",
+  "version": "0.1.0",
+  "description": "Open-source Jupyter-style interactive notebooks for the Blood programming language",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev:server": "PORT=8819 SITE_ROOT=./dist NOTEBOOKS_DIR=./notebooks node server/index.mjs",
+    "dev:web": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test:server": "node --test server/test/*.test.mjs",
+    "test:web": "vitest run",
+    "verify:notebooks": "node scripts/verify-notebooks.mjs",
+    "start": "PORT=8819 SITE_ROOT=./dist NOTEBOOKS_DIR=./notebooks node server/index.mjs"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.8.0",
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/lint": "^6.8.5",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.36.5",
+    "@lezer/highlight": "^1.2.1",
+    "dompurify": "^3.2.5",
+    "fflate": "^0.8.2",
+    "marked": "^15.0.7",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/dompurify": "^3.2.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vitest": "^3.0.9"
+  }
+}

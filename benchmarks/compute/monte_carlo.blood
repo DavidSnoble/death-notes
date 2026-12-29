@@ -1,0 +1,41 @@
+namespace monte_carlo
+
+// Monte Carlo π with a shared 32-bit LCG (same sequence as Python).
+// Args: [samples] [seed]
+// Default: 5_000_000 samples, seed 7.
+
+priv fn lcg_next(state: u64) -> u64 {
+    let a = std.u64.wrapping_mul(state, 1664525)
+    let b = std.u64.wrapping_add(a, 1013904223)
+    b % 4294967296
+}
+
+priv fn lcg_unit(state: u64) -> f64 {
+    state.to_f64() / 4294967296.0
+}
+
+priv fn monte_carlo_pi(samples: u64, seed: u64) -> (f64, u64) {
+    let state = seed % 4294967296
+    let inside: u64 = 0
+    for _i in 0..samples {
+        state = lcg_next(state)
+        let x = lcg_unit(state)
+        state = lcg_next(state)
+        let y = lcg_unit(state)
+        if x * x + y * y <= 1.0 {
+            inside += 1
+        }
+    }
+    (4.0 * inside.to_f64() / samples.to_f64(), inside)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    let samples: u64 = if args.len() > 0 { std.num.parse_u64(args[0])? } else { 5000000 }
+    let seed: u64 = if args.len() > 1 { std.num.parse_u64(args[1])? } else { 7 }
+    let (pi, inside) = monte_carlo_pi(samples, seed)
+    let err = std.f64.abs(pi - std.f64.PI)
+    let line = "samples=$samples seed=$seed inside=$inside pi=$pi abs_err=$err\n"
+    std.sys.Stdio.write_out(line)?
+    0
+}

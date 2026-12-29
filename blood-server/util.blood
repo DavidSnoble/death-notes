@@ -1,0 +1,262 @@
+namespace deathnotes_server
+
+pub fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(v) => if v.is_empty() { fallback.clone() } else { v },
+        .None => fallback.clone(),
+    }
+}
+
+pub fn now_ms() -> u64 needs { std.sys.Clock } {
+    std.sys.Clock.now() / 1000000
+}
+
+pub fn hex_id(prefix: str) -> str needs { std.sys.Random } {
+    let bytes = std.sys.Random.bytes(8) ?? []
+    let hex = std.enc.hex_str(bytes)
+    let out = prefix.clone()
+    out.push(hex)
+    out
+}
+
+pub fn json_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    try { .Some(v.get(key)?) } catch { std.NotFound {} => .None }
+}
+
+pub fn json_at(v: std.json.Value, i: u64) -> Option<std.json.Value> {
+    try { .Some(v.at(i)?) } catch { std.NotFound {} => .None }
+}
+
+pub fn json_parse(s: str) -> Option<std.json.Value> {
+    try { .Some(std.json.Value.parse(s)?) } catch { std.json.Bad { .. } => .None }
+}
+
+pub fn find_str(s: str, needle: str) -> Option<u64> {
+    try { .Some(s.find(needle)?) } catch { std.NotFound {} => .None }
+}
+
+pub fn fs_read_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+pub fn fs_read(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+pub fn fs_stat(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.stat(path)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+pub fn fs_mkdir(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.make_dir_all(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn fs_write_text(path: str, text: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn fs_copy(from: str, to: str) -> bool needs { std.sys.Fs } {
+    try { let _ = std.sys.Fs.copy_file(from, to)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn fs_rm_tree(path: str) -> () needs { std.sys.Fs } {
+    try { std.sys.Fs.remove_tree(path)? } catch { std.sys.IoError { .. } => () }
+}
+
+pub fn fs_list(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    std.sys.Fs.list(path) ?? []
+}
+
+pub fn run_status(cmd: std.sys.Command) -> std.sys.Output needs { std.sys.Process } {
+    try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { .. } => std.sys.Output { status: .Unknown, stdout: "", stderr: "spawn failed", timed_out: false, elapsed_ms: 0 },
+    }
+}
+
+pub fn writer_raw(mut w: std.json.Writer, json: str) -> bool {
+    try { w.raw(json)?; true } catch { std.json.Bad { .. } => false }
+}
+
+pub fn json_escape_ready(s: str) -> str {
+    s.clone()
+}
+
+pub fn write_diag(mut w: std.json.Writer, d: Diagnostic) {
+    w.begin_object()
+    w.field_str("severity", d.severity)
+    w.field_str("code", d.code)
+    w.field_str("message", d.message)
+    if d.has_cell { w.field_str("cellId", d.cell_id) } else { w.field_null("cellId") }
+    w.field_u64("line", d.line)
+    w.field_u64("column", d.column)
+    w.field_str("rendered", d.rendered)
+    w.end_object()
+}
+
+pub fn diag_error(code: str, message: str, cell_id: str, has_cell: bool, line: u64, column: u64) -> Diagnostic {
+    Diagnostic {
+        severity: "error",
+        code: code.clone(),
+        message: message.clone(),
+        cell_id: cell_id.clone(),
+        has_cell,
+        line,
+        column,
+        rendered: message.clone(),
+    }
+}
+
+pub fn json_response(status: u16, body: str) -> http.Response {
+    let parsed = json_parse(body) ?? .Null
+    let r = http.Response.json(status, parsed)
+    let r = r.with_header("Cache-Control", "no-cache")
+    r.with_header("X-Content-Type-Options", "nosniff")
+}
+
+pub fn text_response(status: u16, body: str) -> http.Response {
+    http.Response.text(status, body.clone())
+}
+
+pub fn percent_decode(s: str) -> str {
+    let out = ""
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let c = s.byte(i)
+        if c == '%' && i + 2 < n {
+            let h1 = hex_nibble(s.byte(i + 1))
+            let h2 = hex_nibble(s.byte(i + 2))
+            if h1 < 16 && h2 < 16 {
+                let b = (h1 * 16 + h2).to_u8()
+                let piece = std.text.from_utf8_lossy([b])
+                out.push(piece)
+                i += 3
+                continue
+            }
+        }
+        let piece = std.text.from_utf8_lossy([c])
+        out.push(piece)
+        i += 1
+    }
+    out
+}
+
+priv fn hex_nibble(c: u8) -> u64 {
+    if c >= '0' && c <= '9' { (c - '0').to_u64() }
+    else if c >= 'a' && c <= 'f' { (c - 'a').to_u64() + 10 }
+    else if c >= 'A' && c <= 'F' { (c - 'A').to_u64() + 10 }
+    else { 16 }
+}
+
+pub fn query_get(query: str, key: str) -> str {
+    if query.is_empty() { return "" }
+    let parts = query.split("&")
+    for p in parts {
+        let kv = p.split("=")
+        if kv.len() >= 1 && kv[0] == key {
+            if kv.len() >= 2 { return percent_decode(kv[1]) }
+            return ""
+        }
+    }
+    ""
+}
+
+pub fn starts_with_api(path: str) -> bool {
+    path.starts_with("/api/")
+}
+
+pub fn is_valid_slug(slug: str) -> bool {
+    if slug.is_empty() { return false }
+    let n = slug.len()
+    let i: u64 = 0
+    let prev_hyphen = true
+    while i < n {
+        let c = slug.byte(i)
+        let alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+        if alnum {
+            prev_hyphen = false
+        } else if c == '-' {
+            if prev_hyphen { return false }
+            prev_hyphen = true
+        } else {
+            return false
+        }
+        i += 1
+    }
+    !prev_hyphen
+}
+
+pub fn resolve_under(root: str, rel: str) -> str {
+    let joined = if rel.starts_with("/") { std.path.join(root, rel[1..rel.len()].clone()) } else { std.path.join(root, rel.clone()) }
+    std.path.normalize(joined)
+}
+
+pub fn is_under_root(root: str, path: str) -> bool {
+    if path == root { return true }
+    let prefix = root.clone()
+    prefix.push("/")
+    path.starts_with(prefix)
+}
+
+pub fn has_dot_segment(path: str) -> bool {
+    let parts = path.split("/")
+    for p in parts {
+        if !p.is_empty() && p.starts_with(".") { return true }
+    }
+    false
+}
+
+pub fn mime_of(path: str) -> str {
+    let ext = std.path.extension(path) ?? ""
+    let e = ext
+    // extension() may include the dot
+    if e == ".html" || e == "html" { "text/html; charset=utf-8" }
+    else if e == ".css" || e == "css" { "text/css; charset=utf-8" }
+    else if e == ".js" || e == "js" || e == ".mjs" || e == "mjs" { "text/javascript; charset=utf-8" }
+    else if e == ".json" || e == "json" || e == ".map" || e == "map" { "application/json; charset=utf-8" }
+    else if e == ".png" || e == "png" { "image/png" }
+    else if e == ".jpg" || e == "jpg" || e == ".jpeg" || e == "jpeg" { "image/jpeg" }
+    else if e == ".webp" || e == "webp" { "image/webp" }
+    else if e == ".gif" || e == "gif" { "image/gif" }
+    else if e == ".svg" || e == "svg" { "image/svg+xml" }
+    else if e == ".ico" || e == "ico" { "image/x-icon" }
+    else if e == ".mp4" || e == "mp4" { "video/mp4" }
+    else if e == ".webm" || e == "webm" { "video/webm" }
+    else if e == ".woff" || e == "woff" { "font/woff" }
+    else if e == ".woff2" || e == "woff2" { "font/woff2" }
+    else if e == ".ttf" || e == "ttf" { "font/ttf" }
+    else if e == ".txt" || e == "txt" { "text/plain; charset=utf-8" }
+    else if e == ".md" || e == "md" { "text/markdown; charset=utf-8" }
+    else if e == ".wasm" || e == "wasm" { "application/wasm" }
+    else { "application/octet-stream" }
+}
+
+pub fn chmod_755(path: str) -> () needs { std.sys.Process } {
+    let cmd = std.sys.command("/usr/bin/chmod")
+    std.sys.arg(mut cmd, "755")
+    std.sys.arg(mut cmd, path)
+    let _ = run_status(cmd)
+}
+
+pub fn clamp_timeout(timeout_ms: u64) -> u64 {
+    if timeout_ms == 0 { DEFAULT_TIMEOUT_MS }
+    else if timeout_ms < 250 { 250 }
+    else if timeout_ms > MAX_TIMEOUT_MS { MAX_TIMEOUT_MS }
+    else { timeout_ms }
+}
+
+pub fn empty_run(status: str, error: str) -> RunResult {
+    RunResult {
+        ok: false,
+        status: status.clone(),
+        diagnostics: [],
+        cell_results: [],
+        compile_ms: 0,
+        run_ms: 0,
+        cached: false,
+        error: error.clone(),
+    }
+}

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "kind": "deathnote",
+  "metadata": {
+    "title": "Typed Services & Swappable Layers",
+    "slug": "services",
+    "description": "Swap Log.Trace and Log.Silent around the same business logic, count calls with a Cell-backed Counter layer, and render the comparison.",
+    "author": "Death Notes",
+    "tags": [
+      "services",
+      "effects",
+      "layers"
+    ],
+    "bloodVersion": "0.0.26",
+    "createdAt": "2026-12-29T21:00:00Z",
+    "updatedAt": "2026-12-29T21:00:00Z"
+  },
+  "cells": [
+    {
+      "id": "c_svintro01",
+      "type": "markdown",
+      "source": "# Typed Services & Swappable Layers\n\nBlood 0.0.26 does **not** use `effect` / `perform` / `resume`. The real mechanism is typed services:\n\n- a function lists what it `needs`\n- a `service` names the operations\n- a `layer` implements them\n- `provide` swaps the implementation without editing business logic\n\nThis notebook runs the same `train_step` twice: once under `Log.Trace`, once under `Log.Silent`. A stateful `Counter.Zero` layer stores its tally in `std.cell.Cell<u64>`.\n\nLanguage docs: [blood-lang.org](https://blood-lang.org)\n"
+    },
+    {
+      "id": "c_svlog002",
+      "type": "code",
+      "source": "pub service Log default Log.Silent {\n    fn note(msg: str) fails { std.sys.IoError }\n}\n\npub layer Log.Silent: Log {\n    fn note(msg: str) {}\n}\n\npub layer Log.Trace: Log needs { std.sys.Stdio } {\n    fn note(msg: str) fails { std.sys.IoError } {\n        std.sys.Stdio.write_out(\"[trace] $msg\\n\")?\n    }\n}\n\nstd.sys.Stdio.write_out(\"Log service ready: default layer is Log.Silent\\n\")?\nstd.sys.Stdio.write_out(\"layer needs live on the header: Log.Trace needs { std.sys.Stdio }\\n\")?\n"
+    },
+    {
+      "id": "c_svcount03",
+      "type": "code",
+      "source": "pub service Counter default Counter.Zero {\n    fn add(n: u64) -> u64\n}\n\npub layer Counter.Zero: Counter {\n    let total: std.cell.Cell<u64> = std.cell.Cell.new(0)\n    fn add(n: u64) -> u64 {\n        let next = total.get() + n\n        total.set(next)\n        next\n    }\n}\n\nstd.sys.Stdio.write_out(\"Counter.Zero stores u64 state in std.cell.Cell — a bare layer let cannot mutate\\n\")?\n"
+    },
+    {
+      "id": "c_svlogic04",
+      "type": "code",
+      "source": "priv fn train_step(epoch: u64) -> u64 needs { Log, Counter } fails { std.sys.IoError } {\n    Log.note(\"epoch $epoch\")?\n    Counter.add(1)\n}\n\nstd.sys.Stdio.write_out(\"train_step needs { Log, Counter } and never mentions stdout\\n\")?\n"
+    },
+    {
+      "id": "c_svtrace05",
+      "type": "code",
+      "source": "std.sys.Stdio.write_out(\"provide Log.Trace + Counter.Zero\\n\")?\nlet trace_count = provide { Log.Trace, Counter.Zero } {\n    train_step(1)?\n    train_step(2)?\n    train_step(3)?\n}\nstd.sys.Stdio.write_out(\"trace count=$trace_count\\n\")?\n"
+    },
+    {
+      "id": "c_svsilent1",
+      "type": "code",
+      "source": "std.sys.Stdio.write_out(\"provide Log.Silent + Counter.Zero — same train_step, no trace lines\\n\")?\nlet silent_count = provide { Log.Silent, Counter.Zero } {\n    train_step(1)?\n    train_step(2)?\n    train_step(3)?\n}\nstd.sys.Stdio.write_out(\"silent count=$silent_count\\n\")?\n"
+    },
+    {
+      "id": "c_svtable07",
+      "type": "code",
+      "source": "let table = \"{\\\"columns\\\":[{\\\"key\\\":\\\"layer\\\",\\\"label\\\":\\\"layer\\\",\\\"type\\\":\\\"str\\\"},{\\\"key\\\":\\\"trace\\\",\\\"label\\\":\\\"stdout trace\\\",\\\"type\\\":\\\"str\\\"},{\\\"key\\\":\\\"count\\\",\\\"label\\\":\\\"Counter.add calls\\\",\\\"type\\\":\\\"u64\\\"}],\\\"rows\\\":[{\\\"layer\\\":\\\"Log.Trace\\\",\\\"trace\\\":\\\"yes\\\",\\\"count\\\":$trace_count},{\\\"layer\\\":\\\"Log.Silent\\\",\\\"trace\\\":\\\"no\\\",\\\"count\\\":$silent_count}]}\"\ndn_table(table)?\nlet html = \"<div><p><strong>TRACE TIMELINE</strong></p><ol><li>provide Log.Trace</li><li>[trace] epoch 1</li><li>[trace] epoch 2</li><li>[trace] epoch 3</li><li>count=$trace_count</li><li>provide Log.Silent — same train_step, silent</li><li>count=$silent_count</li></ol></div>\"\ndn_html(html)?\n"
+    },
+    {
+      "id": "c_svnote08",
+      "type": "markdown",
+      "source": "# Vocabulary\n\n| Blood 0.0.26 | Rough analogue |\n|---|---|\n| `needs { S }` | effect row |\n| `layer` | handler / implementation |\n| `provide { L } { ... }` | swap the handler |\n\nThere is no `resume` because Blood services are compile-time wired interfaces, not delimited continuations. Recoverable errors use `fails` / `fail` / `try` / `catch`.\n\nTests already swap host layers this way: `std.sys.Clock.Fixed`, `std.sys.MemFs`.\n"
+    }
+  ]
+}

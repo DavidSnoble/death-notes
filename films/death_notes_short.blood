@@ -1,0 +1,332 @@
+/// Death Notes 9:16 vertical short. Native 540 x 960 point canvas, never a cropped 16:9.
+/// Bottom 125 pt (250 px) stays clear for phone chrome. Tokens locked to blood-lang.org.
+namespace bloodshot.death_notes_short
+
+priv const DUR_MS: u64 = 19000
+priv const FACE_ANTON: u8 = 16u8
+priv const FACE_MONO: u8 = 17u8
+priv const FACE_BOLD: u8 = 18u8
+
+priv const GROUND: ui.Color = ui.Color.srgb(10u8, 10u8, 10u8, 1.0)
+priv const SURFACE: ui.Color = ui.Color.srgb(19u8, 18u8, 17u8, 1.0)
+priv const WELL: ui.Color = ui.Color.srgb(5u8, 5u8, 5u8, 1.0)
+priv const RED: ui.Color = ui.Color.srgb(220u8, 31u8, 58u8, 1.0)
+priv const BRIGHT: ui.Color = ui.Color.srgb(255u8, 66u8, 88u8, 1.0)
+priv const INK: ui.Color = ui.Color.srgb(244u8, 242u8, 238u8, 1.0)
+priv const MUTE: ui.Color = ui.Color.srgb(176u8, 172u8, 166u8, 1.0)
+priv const GREY: ui.Color = ui.Color.srgb(69u8, 69u8, 69u8, 1.0)
+priv const RULE: ui.Color = ui.Color.srgb(52u8, 50u8, 48u8, 1.0)
+priv const STAMP_INK: ui.Color = ui.Color.srgb(10u8, 10u8, 10u8, 1.0)
+
+priv const PLATE_PATH: str = "/tmp/dn-plates/live-run-9x16.mp4"
+priv const PLATE_FALLBACK: str = "/home/dsnoble/.t3/scratch/2026-12-29-i-want-you-to-swarm-579476be/videos/plates/live-run-9x16.mp4"
+priv const FONT_ANTON: str = "assets/fonts/anton.ttf"
+priv const FONT_MONO: str = "assets/fonts/openmono-kinky-400.ttf"
+priv const FONT_BOLD: str = "assets/fonts/openmono-brand-700.ttf"
+
+priv fn fade_in(t: u64, start: u64, dur: u64) -> f32 { bloodshot.ease_window(t, start, dur) }
+
+priv fn fade_out(t: u64, start: u64, dur: u64) -> f32 { 1.0 - bloodshot.ease_window(t, start, dur) }
+
+priv fn hold_vis(t: u64, t0: u64, t1: u64) -> f32 {
+    fade_in(t, t0, bloodshot.ms(160)) * fade_out(t, t1 - bloodshot.ms(140), bloodshot.ms(140))
+}
+
+priv fn panel(mut v: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, border: ui.Color, bw: f32) {
+    if w <= 0.4 || h <= 0.4 || (fill.a <= 0.004 && bw <= 0.0) { return }
+    let _ = bloodshot.draw_panel(mut v, key, ui.Rect.new(x, y, w, h), bloodshot.PanelSpec {
+        fill, border, border_w: bw
+    })
+}
+
+priv fn disc(mut v: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, r: f32, ink: ui.Color) {
+    if r <= 0.4 || ink.a <= 0.004 { return }
+    let _ = bloodshot.draw_panel(mut v, key, ui.Rect.new(x - r, y - r, 2.0 * r, 2.0 * r), bloodshot.PanelSpec { radius: r, fill: ink })
+}
+
+priv fn label(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    key: str,
+    text: str,
+    x: f32,
+    y: f32,
+    size_pt: f32,
+    face: u8,
+    ink: ui.Color,
+    alpha: f32,
+) {
+    if alpha <= 0.004 { return }
+    bloodshot.draw_text(mut v, mut stage, key, text, bloodshot.TextSpec {
+        x, y, size_pt, face, ink: bloodshot.with_alpha(ink, alpha)
+    })
+}
+
+priv fn center_label(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    key: str,
+    text: str,
+    cx: f32,
+    y: f32,
+    size_pt: f32,
+    face: u8,
+    ink: ui.Color,
+    alpha: f32,
+    width: f32,
+) {
+    label(mut v, mut stage, key, text, cx - width * 0.5, y, size_pt, face, ink, alpha)
+}
+
+priv fn droplet(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, cx: f32, cy: f32, h: f32, ink: ui.Color, alpha: f32) {
+    if alpha <= 0.004 || h <= 1.0 { return }
+    let bulb_r = h * 0.34
+    let bulb_y = cy + h * 0.16
+    disc(mut v, "${key}_bulb", cx, bulb_y, bulb_r, bloodshot.with_alpha(ink, alpha))
+    let tip = ui.canvas.Pt.new(cx, cy - h * 0.50)
+    let left = ui.canvas.Pt.new(cx - bulb_r * 0.92, bulb_y - bulb_r * 0.18)
+    let right = ui.canvas.Pt.new(cx + bulb_r * 0.92, bulb_y - bulb_r * 0.18)
+    let pts: [ui.canvas.Pt; 3] = [tip, right, left]
+    stage.fill_polygon(pts, ink, alpha)
+}
+
+priv fn stamp(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    key: str,
+    text: str,
+    cx: f32,
+    y: f32,
+    size_pt: f32,
+    width: f32,
+    alpha: f32,
+) {
+    if alpha <= 0.004 { return }
+    let pad_x: f32 = 12.0
+    let pad_y: f32 = 6.0
+    let box_w = width + pad_x * 2.0
+    let box_h = size_pt + pad_y * 2.0
+    panel(mut v, "${key}_bg", cx - box_w * 0.5, y, box_w, box_h, bloodshot.with_alpha(RED, alpha), RED, 0.0)
+    label(mut v, mut stage, "${key}_tx", text, cx - width * 0.5, y + pad_y - 1.0, size_pt, FACE_BOLD, STAMP_INK, alpha)
+}
+
+priv fn vbar(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    key: str,
+    x: f32,
+    base_y: f32,
+    w: f32,
+    max_h: f32,
+    frac: f32,
+    fill: ui.Color,
+    alpha: f32,
+) {
+    panel(mut v, "${key}_track", x, base_y - max_h, w, max_h, bloodshot.with_alpha(SURFACE, alpha), RULE, 1.0)
+    let h = ui.clamp01(frac) * (max_h - 2.0)
+    if h > 1.0 {
+        panel(mut v, "${key}_fill", x + 1.0, base_y - 1.0 - h, w - 2.0, h, bloodshot.with_alpha(fill, alpha), fill, 0.0)
+    }
+}
+
+@derive(Copy)
+pub struct Rig {
+    pub plate: Option<bloodshot.VideoPlate>
+    pub title_w: f32
+    pub stamp_w: f32
+    pub live_w: f32
+    pub ram_w: f32
+    pub mc_w: f32
+    pub url_w: f32
+    pub mit_w: f32
+}
+
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let root_st = v.style(ui.Style { bg: .Some(GROUND) })
+        v.stack("root", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
+
+            // Hook 0.00–2.00s
+            if t < bloodshot.ms(2000) {
+                let drop_u = bloodshot.snap_window(t, bloodshot.ms(60), bloodshot.ms(380))
+                let drop_y = 300.0 - (1.0 - drop_u) * 80.0
+                droplet(mut v, mut stage, "hook_drop", 270.0, drop_y, 96.0, RED, fade_in(t, bloodshot.ms(40), bloodshot.ms(200)))
+                let title_a = fade_in(t, bloodshot.ms(420), bloodshot.ms(260))
+                center_label(mut v, mut stage, "hook_title", "DEATH NOTES", 270.0, 400.0, 52.0, FACE_ANTON, INK, title_a, r.title_w)
+                stamp(mut v, mut stage, "hook_stamp", "NOTEBOOKS FOR BLOOD", 270.0, 478.0, 14.0, r.stamp_w, fade_in(t, bloodshot.ms(780), bloodshot.ms(220)))
+            }
+
+            // Live mobile house-prices 2.00–8.00s
+            if t >= bloodshot.ms(2000) && t < bloodshot.ms(8000) {
+                let a = hold_vis(t, bloodshot.ms(2000), bloodshot.ms(8000))
+                label(mut v, mut stage, "live_cap", "LIVE  ·  HOUSE-PRICES", 28.0, 36.0, 13.0, FACE_MONO, MUTE, a)
+                panel(mut v, "live_frame", 22.0, 64.0, 496.0, 700.0, bloodshot.with_alpha(WELL, a), RED, 1.5)
+                if r.plate is .Some(plate) {
+                    let local = if t > bloodshot.ms(2000) { t - bloodshot.ms(2000) } else { 0 }
+                    stage.video_clipped(plate, local, ui.Rect.new(26.0, 68.0, 488.0, 692.0), ui.Rect.new(26.0, 68.0, 488.0, 692.0), a, false)
+                } else {
+                    panel(mut v, "live_wait", 26.0, 68.0, 488.0, 692.0, bloodshot.with_alpha(SURFACE, a), RULE, 1.0)
+                    center_label(mut v, mut stage, "live_wait_tx", "LIVE BLOOD RUN", 270.0, 390.0, 18.0, FACE_MONO, INK, a, r.live_w)
+                }
+                center_label(mut v, mut stage, "live_rmse", "OLS RMSE 3.07   GD 135455 → 10.64", 270.0, 780.0, 12.0, FACE_MONO, MUTE, a, 280.0)
+            }
+
+            // RAM + Monte Carlo vertical bars 8.00–15.00s
+            if t >= bloodshot.ms(8000) && t < bloodshot.ms(15000) {
+                let a = hold_vis(t, bloodshot.ms(8000), bloodshot.ms(15000))
+                if t < bloodshot.ms(11500) {
+                    let grow = bloodshot.snap_window(t, bloodshot.ms(8200), bloodshot.ms(700))
+                    center_label(mut v, mut stage, "ram_h", "129x LESS RAM", 270.0, 48.0, 36.0, FACE_ANTON, RED, a, r.ram_w)
+                    center_label(mut v, mut stage, "ram_s", "5 notebooks  ·  native server", 270.0, 98.0, 13.0, FACE_MONO, MUTE, a, 230.0)
+                    vbar(mut v, "ram_j", 118.0, 620.0, 110.0, 430.0, grow, GREY, a)
+                    vbar(mut v, "ram_b", 312.0, 620.0, 110.0, 430.0, grow * (3.0 / 387.6), RED, a)
+                    center_label(mut v, mut stage, "ram_jl", "JUPYTER", 173.0, 636.0, 12.0, FACE_MONO, MUTE, a, 70.0)
+                    center_label(mut v, mut stage, "ram_bl", "BLOOD", 367.0, 636.0, 12.0, FACE_MONO, RED, a, 52.0)
+                    center_label(mut v, mut stage, "ram_jv", "387.6 MB", 173.0, 658.0, 16.0, FACE_BOLD, INK, a, 84.0)
+                    center_label(mut v, mut stage, "ram_bv", "3.0 MB", 367.0, 658.0, 16.0, FACE_BOLD, INK, a, 64.0)
+                    center_label(mut v, mut stage, "ram_n", "jupyter +58.1 MB / notebook", 270.0, 710.0, 13.0, FACE_MONO, MUTE, a, 230.0)
+                } else {
+                    let grow = bloodshot.snap_window(t, bloodshot.ms(11700), bloodshot.ms(700))
+                    center_label(mut v, mut stage, "mc_h", "304x FASTER", 270.0, 48.0, 40.0, FACE_ANTON, RED, a, r.mc_w)
+                    center_label(mut v, mut stage, "mc_s", "monte carlo pi  ·  5,000,000 darts", 270.0, 102.0, 13.0, FACE_MONO, MUTE, a, 260.0)
+                    vbar(mut v, "mc_j", 118.0, 620.0, 110.0, 430.0, grow, GREY, a)
+                    vbar(mut v, "mc_b", 312.0, 620.0, 110.0, 430.0, grow * (17.2 / 5220.0), RED, a)
+                    center_label(mut v, mut stage, "mc_jl", "PYTHON", 173.0, 636.0, 12.0, FACE_MONO, MUTE, a, 64.0)
+                    center_label(mut v, mut stage, "mc_bl", "BLOOD", 367.0, 636.0, 12.0, FACE_MONO, RED, a, 52.0)
+                    center_label(mut v, mut stage, "mc_jv", "5.22 s", 173.0, 658.0, 16.0, FACE_BOLD, INK, a, 64.0)
+                    center_label(mut v, mut stage, "mc_bv", "17.2 ms", 367.0, 658.0, 16.0, FACE_BOLD, INK, a, 70.0)
+                    center_label(mut v, mut stage, "mc_n", "6.9 MB vs numpy 227.5 MB", 270.0, 710.0, 13.0, FACE_MONO, BRIGHT, a, 230.0)
+                }
+            }
+
+            // End card 15.00–19.00s  (content stays above y=835)
+            if t >= bloodshot.ms(15000) {
+                let a = fade_in(t, bloodshot.ms(15000), bloodshot.ms(260))
+                droplet(mut v, mut stage, "end_drop", 270.0, 280.0, 88.0, RED, a)
+                center_label(mut v, mut stage, "end_title", "DEATH NOTES", 270.0, 360.0, 48.0, FACE_ANTON, INK, a, r.title_w * (48.0 / 52.0))
+                center_label(mut v, mut stage, "end_url", "deathnotes.dsnoble.com", 270.0, 440.0, 18.0, FACE_MONO, BRIGHT, a, r.url_w)
+                stamp(mut v, mut stage, "end_mit", "OPEN SOURCE  ·  MIT", 270.0, 490.0, 13.0, r.mit_w, a)
+            }
+        }
+    }
+}
+
+priv fn register_faces() -> bool needs { bloodshot.TextHost } {
+    bloodshot.register_font_file(FONT_ANTON, FACE_ANTON)
+        && bloodshot.register_font_file(FONT_MONO, FACE_MONO)
+        && bloodshot.register_font_file(FONT_BOLD, FACE_BOLD)
+}
+
+priv fn build_scene(path: str, plate: Option<bloodshot.VideoPlate>) -> bloodshot.Scene<Rig> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    if !register_faces() {
+        fail bloodshot.err(bloodshot.ErrorKind.Io, "failed to register Anton / OpenMono faces")
+    }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Hook")
+    seq.seek(bloodshot.ms(2000))
+    let _ = seq.beat("Live")
+    seq.seek(bloodshot.ms(8000))
+    let _ = seq.beat("Ram")
+    seq.seek(bloodshot.ms(11500))
+    let _ = seq.beat("Monte")
+    seq.seek(bloodshot.ms(15000))
+    let _ = seq.beat("End")
+    seq.seek(bloodshot.ms(DUR_MS))
+
+    let track = audio.sfx.Track.new(bloodshot.ms(DUR_MS), 48000u32)
+    track.add_cinema_impact(0.16, 0.92, -8.0)
+    track.add_harmonic_tick(0.50, 330.0, 0.1, -13.0)
+    track.add_anticipation_riser(2.00, 0.24, -22.0)
+    track.add_harmonic_tick(2.00, 440.0, 0.0, -12.0)
+    track.add_harmonic_tick(5.00, 587.33, -0.14, -15.0)
+    track.add_cinema_impact(8.00, 1.02, -9.0)
+    track.add_harmonic_tick(8.20, 659.25, 0.18, -12.0)
+    track.add_cinema_impact(11.50, 1.08, -9.5)
+    track.add_harmonic_tick(11.70, 783.99, -0.16, -12.0)
+    track.add_cinema_impact(15.00, 0.88, -8.5)
+    track.add_harmonic_tick(15.40, 440.0, 0.0, -12.0)
+    track.add_harmonic_tick(16.10, 659.25, 0.12, -13.0)
+    bloodshot.write_wav_i16(path, track.master_clean(-16.0, -1.5))?
+
+    bloodshot.Scene<Rig> {
+        title: "Death Notes Short"
+        duration_ns: bloodshot.ms(DUR_MS)
+        tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec {
+            width_px: bloodshot.EvenPx(1080u32)
+            height_px: bloodshot.EvenPx(1920u32)
+            fps: bloodshot.Fps(30u32)
+            scale: bloodshot.BackingScale.Retina2x
+            theme: ui.tokens.Theme.Dark
+            shutter_samples: bloodshot.SubSamples(2u8)
+            shutter_deg: bloodshot.ShutterDeg(180u16)
+            deep: true
+        }
+        rig: Rig {
+            plate
+            title_w: bloodshot.exact_advance("DEATH NOTES", 52.0, FACE_ANTON)
+            stamp_w: bloodshot.exact_advance("NOTEBOOKS FOR BLOOD", 14.0, FACE_BOLD)
+            live_w: bloodshot.exact_advance("LIVE BLOOD RUN", 18.0, FACE_MONO)
+            ram_w: bloodshot.exact_advance("129x LESS RAM", 36.0, FACE_ANTON)
+            mc_w: bloodshot.exact_advance("304x FASTER", 40.0, FACE_ANTON)
+            url_w: bloodshot.exact_advance("deathnotes.dsnoble.com", 18.0, FACE_MONO)
+            mit_w: bloodshot.exact_advance("OPEN SOURCE  ·  MIT", 13.0, FACE_BOLD)
+        }
+        auto_glide: true
+        fonts: [
+            bloodshot.FontSpec { slot: FACE_ANTON, spec: FONT_ANTON.clone() }
+            bloodshot.FontSpec { slot: FACE_MONO, spec: FONT_MONO.clone() }
+            bloodshot.FontSpec { slot: FACE_BOLD, spec: FONT_BOLD.clone() }
+        ]
+        cuts: [bloodshot.ms(2000), bloodshot.ms(8000), bloodshot.ms(11500), bloodshot.ms(15000)]
+        holds: [bloodshot.Span { start_ns: bloodshot.ms(15600), end_ns: bloodshot.ms(19000) }]
+        audio: [bloodshot.AudioClip.single(path)]
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        match params.finish()? {
+            .Some(opts) => {
+                let tmp_dir = std.sys.temp_dir()
+                let (pid, nonce) = std.sys.Fs.temp_seed("dn-short")
+                let wav = std.path.join_in(std.path.host_flavor(), tmp_dir, "bloodshot-dn-short-${pid}-${nonce}.wav")
+                defer { std.sys.Fs.remove(wav) ?? () }
+                let plate_path = if std.sys.Fs.exists(PLATE_PATH) ?? false {
+                    PLATE_PATH
+                } else {
+                    PLATE_FALLBACK
+                }
+                if std.sys.Fs.exists(plate_path) ?? false {
+                    let source = bloodshot.VideoSource.open(plate_path)?
+                    let scene = try { build_scene(wav, .Some(source.plate()))? } catch {
+                        e => {
+                            source.close()
+                            fail e
+                        }
+                    }
+                    let code = bloodshot.run_scene_cli(scene, opts)
+                    source.close()
+                    code
+                } else {
+                    bloodshot.run_scene_cli(build_scene(wav, .None)?, opts)
+                }
+            }
+            .None => 0u8
+        }
+    } catch {
+        e => { std.sys.Stdio.eprintln("Death Notes Short: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}

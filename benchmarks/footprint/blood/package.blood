@@ -1,0 +1,5 @@
+Package {
+    name: "footprint"
+    version: "0.1.0"
+    entry: "notebook.main"
+}
