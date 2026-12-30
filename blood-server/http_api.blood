@@ -367,5 +367,5 @@ pub fn handle_request(mut st: KernelState, mut req: http.Request) -> http.Respon
     if starts_with_api(path) {
         return json_response(404, "{\"ok\":false,\"error\":\"not_found\"}")
     }
-    serve_static(st.cfg, path)
+    serve_static(st.cfg, path, req.header("range"))
 }

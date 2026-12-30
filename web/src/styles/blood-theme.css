@@ -667,6 +667,69 @@ code,
   font-size: 12px;
 }
 
+.dn-films {
+  margin-top: 40px;
+  padding-top: 28px;
+  border-top: 1px solid var(--bs-rule);
+}
+
+.dn-films-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.dn-film-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dn-film-well {
+  background: var(--bs-well);
+  border: 1px solid var(--bs-rule-strong);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.dn-film-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #000;
+}
+
+.dn-film-well[data-aspect="9x16"] .dn-film-video {
+  max-width: 360px;
+  max-height: 640px;
+}
+
+.dn-film-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.dn-film-meta {
+  color: var(--bs-ink-2);
+  font-size: 12px;
+}
+
+.dn-film-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .dn-view-toggle {
   display: flex;
   gap: 12px;

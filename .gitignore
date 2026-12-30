@@ -2,9 +2,6 @@ node_modules/
 dist/
 blood-server/death-notes-server
 videos/plates/
-videos/*.mp4
-videos/qa-grid-*.png
-videos/thumb-*.png
 qa/*.png
 qa/results.json
 **/__pycache__/

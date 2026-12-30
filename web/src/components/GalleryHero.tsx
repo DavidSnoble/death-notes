@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import type { NotebookSummary } from '../types';
-import { Droplet } from './Droplet';
+import { Droplet, OutboundArrow } from './Droplet';
 
 const FEATURED: Array<{ slug: string; title: string; description: string; tags: string[] }> = [
   {
@@ -110,8 +111,44 @@ function barWidth(value: number, max: number): string {
   return `${Math.max((value / max) * 100, 1.2)}%`;
 }
 
+interface FilmSpec {
+  id: 'trailer' | 'short';
+  tab: string;
+  title: string;
+  meta: string;
+  src: string;
+  poster: string;
+  aspect: '16x9' | '9x16';
+  sourceUrl: string;
+}
+
+const FILMS: FilmSpec[] = [
+  {
+    id: 'trailer',
+    tab: '16:9 launch trailer · 32s',
+    title: 'death notes — launch trailer (1920×1080)',
+    meta: 'written in blood with bloodshot · uncut live house-prices run + jupyter/python benchmarks · -14.4 LUFS',
+    src: '/videos/death-notes-trailer-16x9.mp4',
+    poster: '/videos/thumb-16x9.png',
+    aspect: '16x9',
+    sourceUrl: 'https://github.com/DavidSnoble/death-notes/blob/main/films/death_notes_trailer.blood',
+  },
+  {
+    id: 'short',
+    tab: '9:16 vertical short · 19s',
+    title: 'death notes — vertical cut (1080×1920)',
+    meta: 'native vertical bloodshot film · live mobile house-prices run + 129× RAM & 304× speed proof · -14.2 LUFS',
+    src: '/videos/death-notes-short-9x16.mp4',
+    poster: '/videos/thumb-9x16.png',
+    aspect: '9x16',
+    sourceUrl: 'https://github.com/DavidSnoble/death-notes/blob/main/films/death_notes_short.blood',
+  },
+];
+
 export function GalleryHero({ catalog, onOpen, onNewBlank, onImport }: GalleryHeroProps) {
   const bySlug = new Map(catalog.map((nb) => [nb.slug, nb]));
+  const [activeFilm, setActiveFilm] = useState<'trailer' | 'short'>('trailer');
+  const film = FILMS.find((f) => f.id === activeFilm) ?? FILMS[0];
 
   return (
     <section className="dn-gallery">
@@ -174,6 +211,55 @@ export function GalleryHero({ catalog, onOpen, onNewBlank, onImport }: GalleryHe
           );
         })}
       </div>
+      <section className="dn-films" aria-labelledby="dn-films-title">
+        <div className="dn-films-head">
+          <div>
+            <h2 id="dn-films-title" className="dn-bench-title">
+              LAUNCH FILMS · RENDERED WITH BLOODSHOT
+            </h2>
+            <p className="dn-bench-lead">
+              written in blood using anomaly&apos;s bloodshot studio. live notebook captures composited with real host benchmarks.
+            </p>
+          </div>
+          <div className="dn-film-tabs" role="tablist" aria-label="Launch film format">
+            {FILMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={film.id === item.id}
+                className={film.id === item.id ? 'dn-stamp' : 'dn-box-btn'}
+                onClick={() => setActiveFilm(item.id)}
+              >
+                {item.tab}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="dn-film-well" data-aspect={film.aspect}>
+          <video
+            key={film.src}
+            className="dn-film-video"
+            controls
+            playsInline
+            preload="metadata"
+            poster={film.poster}
+            src={film.src}
+          />
+        </div>
+        <div className="dn-film-foot">
+          <span className="dn-film-meta">{film.meta}</span>
+          <div className="dn-film-links">
+            <a className="dn-box-btn" href={film.src} download>
+              download .mp4
+            </a>
+            <a className="dn-box-btn" href={film.sourceUrl} target="_blank" rel="noreferrer">
+              bloodshot source
+              <OutboundArrow />
+            </a>
+          </div>
+        </div>
+      </section>
       <section className="dn-bench" aria-labelledby="dn-bench-title">
         <h2 id="dn-bench-title" className="dn-bench-title">
           MEASURED ON THIS HOST · BLOOD 0.0.26 VS JUPYTER / PYTHON

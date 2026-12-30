@@ -7,7 +7,7 @@
   "scripts": {
     "dev:server": "PORT=8819 SITE_ROOT=./dist NOTEBOOKS_DIR=./notebooks node server/index.mjs",
     "dev:web": "vite",
-    "build": "vite build",
+    "build": "vite build && mkdir -p dist/videos && cp videos/death-notes-trailer-16x9.mp4 videos/death-notes-short-9x16.mp4 videos/thumb-16x9.png videos/thumb-9x16.png dist/videos/",
     "typecheck": "tsc --noEmit",
     "test:server": "node --test server/test/*.test.mjs",
     "test:web": "vitest run",

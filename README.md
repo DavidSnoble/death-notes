@@ -10,9 +10,31 @@ Cells. Markdown. Tables. Charts. A real compiler, a real sandbox, a real URL.
 [![Blood 0.0.26](https://img.shields.io/badge/blood-0.0.26-%23dc1f3a?style=flat-square&labelColor=%230a0a0a)](https://blood-lang.org)
 [![schemaVersion 1](https://img.shields.io/badge/.dnb.json-v1-%23dc1f3a?style=flat-square&labelColor=%230a0a0a)](schema/dnb-1.json)
 
-[**Live demo → deathnotes.dsnoble.com**](https://deathnotes.dsnoble.com)
+[**Live demo → deathnotes.dsnoble.com**](https://deathnotes.dsnoble.com) · [**Watch 16:9 Trailer (MP4)**](videos/death-notes-trailer-16x9.mp4) · [**Watch 9:16 Short (MP4)**](videos/death-notes-short-9x16.mp4)
 
 </div>
+
+---
+
+## Launch films (rendered in Blood with Bloodshot)
+
+Both launch films are written in Blood using [Bloodshot](https://github.com/anomalyco/bloodshot) ([`films/`](films/)), compositing uncut live notebook runs from `deathnotes.dsnoble.com` with real measured speed and memory comparisons against JupyterLab and Python on this host (**129× less idle RAM**, **181× faster boot**, **83×–304× faster compute**).
+
+[![Death Notes Launch Trailer — 129x Less RAM than JupyterLab](videos/thumb-16x9.png)](https://deathnotes.dsnoble.com/videos/death-notes-trailer-16x9.mp4)
+
+| Cut | Resolution | Duration | Video | Bloodshot Source |
+|---|---|---|---|---|
+| **16:9 Launch Trailer** | `1920×1080` | 32 s | [`videos/death-notes-trailer-16x9.mp4`](videos/death-notes-trailer-16x9.mp4) · [watch live](https://deathnotes.dsnoble.com/videos/death-notes-trailer-16x9.mp4) | [`films/death_notes_trailer.blood`](films/death_notes_trailer.blood) |
+| **9:16 Vertical Short** | `1080×1920` | 19 s | [`videos/death-notes-short-9x16.mp4`](videos/death-notes-short-9x16.mp4) · [watch live](https://deathnotes.dsnoble.com/videos/death-notes-short-9x16.mp4) | [`films/death_notes_short.blood`](films/death_notes_short.blood) |
+
+<details>
+<summary>4×3 frame contact sheets (16:9 trailer &amp; 9:16 short)</summary>
+
+![16:9 Launch Trailer Contact Sheet](videos/qa-grid-16x9.png)
+
+![9:16 Vertical Short Contact Sheet](videos/qa-grid-9x16.png)
+
+</details>
 
 ---
 
