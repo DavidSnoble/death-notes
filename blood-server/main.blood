@@ -56,12 +56,13 @@ layer App.Kernel(st: Shared<Mutex<KernelState>>): http.App needs { std.sys.Fs, s
         b.add(.Get, "/api/jobs/{jobId}/events", 6)?
         b.add(.Post, "/api/cancel", 7)?
         b.add(.Post, "/api/restart", 8)?
+        b.add(.Post, "/api/export-wasm", 11)?
         b.add(.Get, "/*fallback", 9)?
         b.add(.Post, "/*fallback", 10)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
-        st.with_mutex { mut s => handle_request(mut s, mut req) }
+        dispatch(st, mut req)
     }
 }
 
@@ -78,6 +79,9 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
             sessions: Map.new(),
             rate: Map.new(),
             busy: false,
+            active_job: "",
+            active_pid: 0,
+            cancel_requested: false,
         }
         let owned = Shared.new_mutex(state)
         let shared = owned.share()
@@ -88,8 +92,32 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
                 std.text.push_u64(mut msg, port.to_u64())
                 msg.push("\n")
                 std.sys.Stdio.write_out(msg)?
-                http.serve(port)?
-                0
+                let opts = http.ServeOptions { config: http.Config { max_body: MAX_HTTP_BODY } }
+                if env_or("DN_SIBLING", "") != "1" {
+                    try {
+                        let self_path = std.sys.Process.self_path()?
+                        let cmd = std.sys.command("/bin/sh")
+                        std.sys.arg(mut cmd, "-c")
+                        let script = "DN_SIBLING=1 \""
+                        script.push(self_path)
+                        script.push("\" >/dev/null 2>&1 & echo $!")
+                        std.sys.arg(mut cmd, script)
+                        let launched = std.sys.Process.run_status(cmd)?
+                        let sib = launched.stdout.trim()
+                        if !sib.is_empty() { let _ = fs_write_text("/tmp/dn-sibling.pid", sib) }
+                    } catch {
+                        std.sys.IoError { .. } => { let _ = fs_write_text("/tmp/dn-sibling.pid", "") },
+                    }
+                }
+                let listener = http.listen_reuseport(port)?
+                let rc = try {
+                    http.serve_on(listener, opts, |_ms: u64| -> http.TickAction { .Continue })?
+                    0
+                } catch {
+                    _ => 1,
+                }
+                std.sys.Net.close_quiet(move listener)
+                rc
             } catch {
                 _ => 1,
             }

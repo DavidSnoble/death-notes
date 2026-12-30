@@ -1,5 +1,32 @@
 namespace deathnotes_server
 
+priv fn parse_files(body: std.json.Value) -> (bool, Vec<DataFile>, str) {
+    let out: Vec<DataFile> = []
+    match json_get(body, "files") {
+        .None => return (true, out, ""),
+        .Some(files) => {
+            if files is .Null { return (true, out, "") }
+            if !files.is_array() { return (false, out, "files must be an array") }
+            if files.len() > MAX_DATA_FILES { return (false, out, "too many files") }
+            let total: u64 = 0
+            for i in 0..files.len() {
+                match json_at(files, i) {
+                    .Some(item) => {
+                        let name = match json_get(item, "name") { .Some(v) => v.as_str() ?? "", .None => "" }
+                        let content = match json_get(item, "content") { .Some(v) => v.as_str() ?? "", .None => "" }
+                        if !is_valid_data_name(name) { return (false, [], "invalid file name") }
+                        total += content.len()
+                        if total > MAX_DATA_BYTES { return (false, [], "files exceed 2 MB") }
+                        out.push(DataFile { name, content })
+                    },
+                    .None => return (false, [], "invalid file entry"),
+                }
+            }
+            (true, out, "")
+        },
+    }
+}
+
 priv fn parse_cells(body: std.json.Value) -> Vec<CellIn> {
     let out: Vec<CellIn> = []
     match json_get(body, "cells") {
@@ -208,7 +235,7 @@ pub fn handle_request(mut st: KernelState, mut req: http.Request) -> http.Respon
         return json_response(loaded.0, loaded.1)
     }
 
-    if method is .Post && (path == "/api/check" || path == "/api/execute" || path == "/api/cancel" || path == "/api/restart") {
+    if method is .Post && (path == "/api/check" || path == "/api/execute" || path == "/api/cancel" || path == "/api/restart" || path == "/api/export-wasm") {
         if !allow_rate(mut st, client_ip(req)) {
             return json_response(429, "{\"ok\":false,\"error\":\"rate_limited\",\"message\":\"Too many requests\"}")
         }
@@ -217,6 +244,16 @@ pub fn handle_request(mut st: KernelState, mut req: http.Request) -> http.Respon
     if method is .Post && path == "/api/check" {
         let parsed = body_value(req)
         if parsed.0 != 200 { return json_response(400, "{\"ok\":false,\"error\":\"invalid json\"}") }
+        let files_parsed = parse_files(parsed.1)
+        if !files_parsed.0 {
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_bool("ok", false)
+            w.field_str("error", "invalid_files")
+            w.field_str("message", files_parsed.2)
+            w.end_object()
+            return json_response(400, w.finish())
+        }
         let target = match json_get(parsed.1, "targetCellId") { .Some(v) => v.as_str() ?? "", .None => "" }
         let cells = parse_cells(parsed.1)
         st.busy = true
@@ -254,6 +291,17 @@ pub fn handle_request(mut st: KernelState, mut req: http.Request) -> http.Respon
         let target = match json_get(parsed.1, "targetCellId") { .Some(v) => v.as_str() ?? "", .None => "" }
         let timeout_ms = match json_get(parsed.1, "timeoutMs") { .Some(v) => v.as_u64() ?? DEFAULT_TIMEOUT_MS, .None => DEFAULT_TIMEOUT_MS }
         let cells = parse_cells(parsed.1)
+        let files_parsed = parse_files(parsed.1)
+        if !files_parsed.0 {
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_bool("ok", false)
+            w.field_str("error", "invalid_files")
+            w.field_str("message", files_parsed.2)
+            w.end_object()
+            return json_response(400, w.finish())
+        }
+        let files = files_parsed.1
         let job_id = hex_id("j_")
         let job = Job {
             job_id: job_id.clone(),
@@ -264,6 +312,7 @@ pub fn handle_request(mut st: KernelState, mut req: http.Request) -> http.Respon
             finished: false,
             finished_at_ms: 0,
             cancelled: false,
+            pid: 0,
             result: empty_run("queued", ""),
         }
         sse_event(mut job, "status", {
@@ -283,7 +332,13 @@ pub fn handle_request(mut st: KernelState, mut req: http.Request) -> http.Respon
             },
             .None => {},
         }
-        let result = run_notebook(st.cfg, st.prelude, cells, mode, target, timeout_ms)
+        st.active_job = job_id.clone()
+        st.active_pid = 0
+        st.cancel_requested = false
+        let result = run_notebook(st.cfg, st.prelude, cells, mode, target, timeout_ms, files)
+        st.active_job = ""
+        st.active_pid = 0
+        st.cancel_requested = false
         st.busy = false
         let session = match st.sessions.lookup(session_id) {
             .Some(s) => s,
@@ -337,7 +392,74 @@ pub fn handle_request(mut st: KernelState, mut req: http.Request) -> http.Respon
         }
     }
 
+    if method is .Post && path == "/api/export-wasm" {
+        let parsed = body_value(req)
+        if parsed.0 != 200 { return json_response(400, "{\"ok\":false,\"error\":\"invalid json\"}") }
+        let mode = match json_get(parsed.1, "mode") { .Some(v) => v.as_str() ?? "all", .None => "all" }
+        let target = match json_get(parsed.1, "targetCellId") { .Some(v) => v.as_str() ?? "", .None => "" }
+        let cells = parse_cells(parsed.1)
+        st.busy = true
+        let exported = export_wasm(st.cfg, st.prelude, cells, mode, target)
+        st.busy = false
+        if !exported.ok {
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_bool("ok", false)
+            w.field_str("error", if exported.error.is_empty() { "compile_failed" } else { exported.error.clone() })
+            w.key("diagnostics")
+            w.begin_array()
+            for d in exported.diagnostics { write_diag(mut w, d) }
+            w.end_array()
+            w.end_object()
+            return json_response(422, w.finish())
+        }
+        let r = http.Response.bytes(200, exported.bytes)
+        let r = r.with_content_type("application/wasm")
+        let r = r.with_header("Content-Disposition", "attachment; filename=\"death-note.wasm\"")
+        let r = r.with_header("X-DeathNotes-Cached", if exported.cached { "true" } else { "false" })
+        let ms = ""
+        std.text.push_u64(mut ms, exported.compile_ms)
+        let r = r.with_header("X-DeathNotes-Compile-Ms", ms)
+        let r = r.with_header("Cache-Control", "no-cache")
+        return r.with_header("X-Content-Type-Options", "nosniff")
+    }
+
     if method is .Post && path == "/api/cancel" {
+        let parsed = body_value(req)
+        let session_id = if parsed.0 == 200 {
+            match json_get(parsed.1, "sessionId") { .Some(v) => v.as_str() ?? "", .None => "" }
+        } else { "" }
+        let job_id = if parsed.0 == 200 {
+            match json_get(parsed.1, "jobId") { .Some(v) => v.as_str() ?? "", .None => "" }
+        } else { "" }
+        let pid = st.active_pid
+        if !job_id.is_empty() {
+            match st.jobs.lookup(job_id) {
+                .Some(job) => {
+                    job.cancelled = true
+                    st.jobs.insert(job_id.clone(), job)
+                },
+                .None => {},
+            }
+        }
+        if !session_id.is_empty() {
+            match st.sessions.lookup(session_id) {
+                .Some(sess) => {
+                    if !sess.running.is_empty() {
+                        match st.jobs.lookup(sess.running) {
+                            .Some(job) => {
+                                job.cancelled = true
+                                st.jobs.insert(sess.running.clone(), job)
+                            },
+                            .None => {},
+                        }
+                    }
+                },
+                .None => {},
+            }
+        }
+        st.cancel_requested = true
+        request_cancel_kill(pid)
         return json_response(200, "{\"ok\":true}")
     }
 
@@ -368,4 +490,182 @@ pub fn handle_request(mut st: KernelState, mut req: http.Request) -> http.Respon
         return json_response(404, "{\"ok\":false,\"error\":\"not_found\"}")
     }
     serve_static(st.cfg, path, req.header("range"))
+}
+
+priv fn copy_cfg_prelude(shared: Shared<Mutex<KernelState>>) -> (Cfg, str) {
+    shared.with_mutex { mut s => (s.cfg.clone(), s.prelude.clone()) }
+}
+
+pub fn dispatch(shared: Shared<Mutex<KernelState>>, mut req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock, std.sys.Env } {
+    let path = percent_decode(std.text.from_utf8_lossy(req.path()))
+    let query = std.text.from_utf8_lossy(req.query())
+    let method = req.method()
+
+    if method is .Post && path == "/api/cancel" {
+        return shared.with_mutex { mut s => handle_request(mut s, mut req) }
+    }
+
+    if method is .Post && path == "/api/execute" {
+        let parsed = body_value(req)
+        if parsed.0 != 200 { return json_response(400, "{\"ok\":false,\"error\":\"invalid json\"}") }
+        let ip = client_ip(req)
+        let session_id = match json_get(parsed.1, "sessionId") {
+            .Some(v) => v.as_str() ?? hex_id("s_"),
+            .None => hex_id("s_"),
+        }
+        let mode = match json_get(parsed.1, "mode") { .Some(v) => v.as_str() ?? "all", .None => "all" }
+        let target = match json_get(parsed.1, "targetCellId") { .Some(v) => v.as_str() ?? "", .None => "" }
+        let timeout_ms = match json_get(parsed.1, "timeoutMs") { .Some(v) => v.as_u64() ?? DEFAULT_TIMEOUT_MS, .None => DEFAULT_TIMEOUT_MS }
+        let cells = parse_cells(parsed.1)
+        let files_parsed = parse_files(parsed.1)
+        if !files_parsed.0 {
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_bool("ok", false)
+            w.field_str("error", "invalid_files")
+            w.field_str("message", files_parsed.2)
+            w.end_object()
+            return json_response(400, w.finish())
+        }
+        let files = files_parsed.1
+        let job_id = hex_id("j_")
+        let setup: (bool, u16, Cfg, str) = shared.with_mutex { mut s => {
+            prune_jobs(mut s)
+            if !allow_rate(mut s, ip.clone()) {
+                (false, 429, s.cfg.clone(), s.prelude.clone())
+            } else {
+                match s.sessions.lookup(session_id) {
+                    .Some(sess) => {
+                        if !sess.running.is_empty() {
+                            (false, 409, s.cfg.clone(), s.prelude.clone())
+                        } else {
+                            sess.running = job_id.clone()
+                            s.sessions.insert(session_id.clone(), sess)
+                            s.busy = true
+                            s.active_job = job_id.clone()
+                            s.active_pid = 0
+                            s.cancel_requested = false
+                            (true, 200, s.cfg.clone(), s.prelude.clone())
+                        }
+                    },
+                    .None => {
+                        s.sessions.insert(session_id.clone(), Session { session_id: session_id.clone(), running: job_id.clone(), exec_count: 0 })
+                        s.busy = true
+                        s.active_job = job_id.clone()
+                        s.active_pid = 0
+                        s.cancel_requested = false
+                        (true, 200, s.cfg.clone(), s.prelude.clone())
+                    },
+                }
+            }
+        } }
+        if !setup.0 {
+            if setup.1 == 429 { return json_response(429, "{\"ok\":false,\"error\":\"rate_limited\",\"message\":\"Too many requests\"}") }
+            return json_response(409, "{\"ok\":false,\"error\":\"busy\"}")
+        }
+        let result = run_notebook(setup.2, setup.3, cells, mode, target, timeout_ms, files)
+        shared.with_mutex { mut s => {
+            s.active_job = ""
+            s.active_pid = 0
+            s.cancel_requested = false
+            s.busy = false
+            let session = match s.sessions.lookup(session_id) {
+                .Some(sess) => sess,
+                .None => Session { session_id: session_id.clone(), running: "", exec_count: 0 },
+            }
+            let job = Job {
+                job_id: job_id.clone(),
+                session_id: session_id.clone(),
+                status: result.status.clone(),
+                sse: "",
+                event_id: 0,
+                finished: true,
+                finished_at_ms: now_ms(),
+                cancelled: result.status == "cancelled",
+                pid: 0,
+                result: result.clone(),
+            }
+            emit_run_events(mut job, mut session, result.clone())
+            session.running = ""
+            s.sessions.insert(session_id.clone(), session)
+            s.jobs.insert(job_id.clone(), job)
+        } }
+        if query_get(query, "wait") == "1" {
+            return json_response(200, encode_run_result(job_id, result))
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", true)
+        w.field_str("jobId", job_id)
+        w.field_str("sessionId", session_id)
+        w.end_object()
+        return json_response(200, w.finish())
+    }
+
+    if method is .Post && path == "/api/check" {
+        let parsed = body_value(req)
+        if parsed.0 != 200 { return json_response(400, "{\"ok\":false,\"error\":\"invalid json\"}") }
+        let ip = client_ip(req)
+        let files_parsed = parse_files(parsed.1)
+        if !files_parsed.0 {
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_bool("ok", false)
+            w.field_str("error", "invalid_files")
+            w.field_str("message", files_parsed.2)
+            w.end_object()
+            return json_response(400, w.finish())
+        }
+        let allowed = shared.with_mutex { mut s => allow_rate(mut s, ip.clone()) }
+        if !allowed { return json_response(429, "{\"ok\":false,\"error\":\"rate_limited\",\"message\":\"Too many requests\"}") }
+        let snap = copy_cfg_prelude(shared)
+        let target = match json_get(parsed.1, "targetCellId") { .Some(v) => v.as_str() ?? "", .None => "" }
+        let cells = parse_cells(parsed.1)
+        let checked = check_cells(snap.0, snap.1, cells, target)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", checked.0)
+        w.key("diagnostics")
+        w.begin_array()
+        for d in checked.1 { write_diag(mut w, d) }
+        w.end_array()
+        w.end_object()
+        return json_response(200, w.finish())
+    }
+
+    if method is .Post && path == "/api/export-wasm" {
+        let parsed = body_value(req)
+        if parsed.0 != 200 { return json_response(400, "{\"ok\":false,\"error\":\"invalid json\"}") }
+        let ip = client_ip(req)
+        let allowed = shared.with_mutex { mut s => allow_rate(mut s, ip.clone()) }
+        if !allowed { return json_response(429, "{\"ok\":false,\"error\":\"rate_limited\",\"message\":\"Too many requests\"}") }
+        let snap = copy_cfg_prelude(shared)
+        let mode = match json_get(parsed.1, "mode") { .Some(v) => v.as_str() ?? "all", .None => "all" }
+        let target = match json_get(parsed.1, "targetCellId") { .Some(v) => v.as_str() ?? "", .None => "" }
+        let cells = parse_cells(parsed.1)
+        let exported = export_wasm(snap.0, snap.1, cells, mode, target)
+        if !exported.ok {
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_bool("ok", false)
+            w.field_str("error", if exported.error.is_empty() { "compile_failed" } else { exported.error.clone() })
+            w.key("diagnostics")
+            w.begin_array()
+            for d in exported.diagnostics { write_diag(mut w, d) }
+            w.end_array()
+            w.end_object()
+            return json_response(422, w.finish())
+        }
+        let r = http.Response.bytes(200, exported.bytes)
+        let r = r.with_content_type("application/wasm")
+        let r = r.with_header("Content-Disposition", "attachment; filename=\"death-note.wasm\"")
+        let r = r.with_header("X-DeathNotes-Cached", if exported.cached { "true" } else { "false" })
+        let ms = ""
+        std.text.push_u64(mut ms, exported.compile_ms)
+        let r = r.with_header("X-DeathNotes-Compile-Ms", ms)
+        let r = r.with_header("Cache-Control", "no-cache")
+        return r.with_header("X-Content-Type-Options", "nosniff")
+    }
+
+    shared.with_mutex { mut s => handle_request(mut s, mut req) }
 }

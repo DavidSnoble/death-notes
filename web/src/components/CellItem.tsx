@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CodeEditor } from '../editor/CodeEditor';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { CodeEditor, type CodeEditorHandle } from '../editor/CodeEditor';
+import type { NotebookSymbol } from '../format/symbols';
 import { OutputRenderer } from '../output/OutputRenderer';
 import { renderMarkdown } from '../output/sanitize';
 import type { CellOutput, Diagnostic, NotebookCell } from '../types';
+
+export interface CellItemHandle {
+  getCursorOffset: () => number;
+  focusEditor: () => void;
+}
 
 export interface CellItemProps {
   cell: NotebookCell;
   index: number;
   focused: boolean;
   diagnostics: Diagnostic[];
+  getSymbols?: () => NotebookSymbol[];
   onFocus: () => void;
   onChange: (source: string) => void;
   onRun: () => void;
@@ -19,6 +26,8 @@ export interface CellItemProps {
   onMove: (dir: -1 | 1) => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  onSplit: () => void;
+  onMergeBelow: () => void;
 }
 
 interface SliderSpec {
@@ -106,27 +115,49 @@ function MarkdownPreview({ source }: { source: string }) {
   return <div className="dn-md-preview" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-export function CellItem({
-  cell,
-  index,
-  focused,
-  diagnostics,
-  onFocus,
-  onChange,
-  onRun,
-  onRunAdvance,
-  onRunInsert,
-  onRunAbove,
-  onAdd,
-  onMove,
-  onDuplicate,
-  onDelete,
-}: CellItemProps) {
+export const CellItem = forwardRef<CellItemHandle, CellItemProps>(function CellItem(
+  {
+    cell,
+    index,
+    focused,
+    diagnostics,
+    getSymbols,
+    onFocus,
+    onChange,
+    onRun,
+    onRunAdvance,
+    onRunInsert,
+    onRunAbove,
+    onAdd,
+    onMove,
+    onDuplicate,
+    onDelete,
+    onSplit,
+    onMergeBelow,
+  },
+  ref,
+) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [mdEdit, setMdEdit] = useState(cell.type === 'markdown' && !cell.source.trim());
+  const [codeCollapsed, setCodeCollapsed] = useState(false);
+  const [outputCollapsed, setOutputCollapsed] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const editorRef = useRef<CodeEditorHandle | null>(null);
+  const mdRef = useRef<HTMLTextAreaElement | null>(null);
   const sliders = cell.type === 'code' ? detectSliders(cell.source) : [];
   const running = cell.status === 'running' || cell.status === 'queued';
+  const hasOutput = cell.type === 'code' && (cell.outputs?.length ?? 0) > 0;
+
+  useImperativeHandle(ref, () => ({
+    getCursorOffset: () => {
+      if (cell.type === 'markdown') return mdRef.current?.selectionStart ?? cell.source.length;
+      return editorRef.current?.getCursorOffset() ?? cell.source.length;
+    },
+    focusEditor: () => {
+      if (cell.type === 'markdown') mdRef.current?.focus();
+      else editorRef.current?.focus();
+    },
+  }));
 
   useEffect(() => {
     const onDoc = (ev: MouseEvent) => {
@@ -145,7 +176,20 @@ export function CellItem({
       data-state={cell.status ?? 'idle'}
       onMouseDown={onFocus}
     >
-      <div className="dn-cell-bar">
+      <div
+        className="dn-cell-bar"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'M' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+            e.preventDefault();
+            onMergeBelow();
+          }
+          if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === '-' || e.key === '_')) {
+            e.preventDefault();
+            onSplit();
+          }
+        }}
+      >
         {cell.type === 'code' ? (
           <span
             className="dn-gutter"
@@ -163,6 +207,24 @@ export function CellItem({
         {cell.type === 'markdown' && (
           <button type="button" className="dn-text-btn" onClick={() => setMdEdit((v) => !v)}>
             {mdEdit ? 'preview' : 'edit'}
+          </button>
+        )}
+        {cell.type === 'code' && (
+          <button
+            type="button"
+            className="dn-text-btn dn-collapse-btn"
+            onClick={() => setCodeCollapsed((v) => !v)}
+          >
+            {codeCollapsed ? 'show code' : 'hide code'}
+          </button>
+        )}
+        {hasOutput && (
+          <button
+            type="button"
+            className="dn-text-btn dn-collapse-btn"
+            onClick={() => setOutputCollapsed((v) => !v)}
+          >
+            {outputCollapsed ? 'show output' : 'hide output'}
           </button>
         )}
         <div className="dn-cell-actions" ref={menuRef}>
@@ -185,6 +247,8 @@ export function CellItem({
                 )}
                 <button type="button" onClick={() => { setMenuOpen(false); onAdd('code', 'below'); }}>Add Code</button>
                 <button type="button" onClick={() => { setMenuOpen(false); onAdd('markdown', 'below'); }}>Add Markdown</button>
+                <button type="button" onClick={() => { setMenuOpen(false); onSplit(); }}>split at cursor</button>
+                <button type="button" onClick={() => { setMenuOpen(false); onMergeBelow(); }}>merge below</button>
                 <button type="button" onClick={() => { setMenuOpen(false); onMove(-1); }}>Move Up</button>
                 <button type="button" onClick={() => { setMenuOpen(false); onMove(1); }}>Move Down</button>
                 <button type="button" onClick={() => { setMenuOpen(false); onDuplicate(); }}>Duplicate</button>
@@ -196,18 +260,24 @@ export function CellItem({
       </div>
 
       {cell.type === 'code' ? (
-        <CodeEditor
-          value={cell.source}
-          readOnly={running}
-          diagnostics={diagnostics}
-          onChange={onChange}
-          onFocus={onFocus}
-          onRunAdvance={onRunAdvance}
-          onRunStay={onRun}
-          onRunInsert={onRunInsert}
-        />
+        <div hidden={codeCollapsed}>
+          <CodeEditor
+            ref={editorRef}
+            value={cell.source}
+            readOnly={running}
+            diagnostics={diagnostics}
+            getSymbols={getSymbols}
+            onChange={onChange}
+            onFocus={onFocus}
+            onRunAdvance={onRunAdvance}
+            onRunStay={onRun}
+            onRunInsert={onRunInsert}
+            onSplitAtCursor={onSplit}
+          />
+        </div>
       ) : mdEdit ? (
         <textarea
+          ref={mdRef}
           className="dn-md-edit"
           value={cell.source}
           onFocus={onFocus}
@@ -216,6 +286,10 @@ export function CellItem({
             if (e.key === 'Enter' && e.shiftKey) {
               e.preventDefault();
               setMdEdit(false);
+            }
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === '-' || e.key === '_')) {
+              e.preventDefault();
+              onSplit();
             }
           }}
         />
@@ -230,7 +304,7 @@ export function CellItem({
         </div>
       )}
 
-      {sliders.length > 0 && (
+      {!codeCollapsed && sliders.length > 0 && (
         <div className="dn-sliders">
           {sliders.map((spec) => (
             <label className="dn-slider-row" key={`${spec.name}-${spec.line}`}>
@@ -256,7 +330,7 @@ export function CellItem({
         </div>
       )}
 
-      {cell.type === 'code' && (cell.outputs?.length ?? 0) > 0 && (
+      {hasOutput && !outputCollapsed && (
         <div className="dn-output" data-dn="cell-output">
           <OutputRenderer
             outputs={cell.outputs as CellOutput[]}
@@ -266,4 +340,4 @@ export function CellItem({
       )}
     </article>
   );
-}
+});

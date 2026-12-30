@@ -2,10 +2,11 @@ namespace deathnotes_server
 
 priv fn featured_rank(slug: str) -> u64 {
     if slug == "house-prices" { 0 }
-    else if slug == "services" { 1 }
-    else if slug == "monte-carlo-pi" { 2 }
-    else if slug == "tour" { 3 }
-    else { 4 }
+    else if slug == "csv-explorer" { 1 }
+    else if slug == "services" { 2 }
+    else if slug == "monte-carlo-pi" { 3 }
+    else if slug == "tour" { 4 }
+    else { 5 }
 }
 
 priv fn summary_json(doc: std.json.Value, slug: str) -> str {

@@ -313,7 +313,78 @@ pub fn hash_sources(package_blood: str, dn_blood: str, main_blood: str) -> str {
     std.enc.hex_str(digest)
 }
 
+pub fn hash_sources_wasm(package_blood: str, dn_blood: str, main_blood: str) -> str {
+    let buf = "blood-"
+    buf.push(BLOOD_VERSION)
+    buf.push("\n--dev\n--target wasm32-wasip1\n")
+    buf.push(package_blood)
+    buf.push(dn_blood)
+    buf.push(main_blood)
+    let digest = std.crypto.sha256(std.bytes.of_str(buf))
+    std.enc.hex_str(digest)
+}
+
+priv fn strip_dn_read_data(prelude: str) -> str {
+    match find_str(prelude, "priv fn dn_read_data(") {
+        .Some(at) => {
+            let head = if at == 0 { "" } else { prelude[0..at].clone() }
+            let rest = prelude[at..prelude.len()]
+            match find_str(rest, "\npriv fn ") {
+                .Some(next) => {
+                    head.push(rest[next + 1..rest.len()])
+                    head
+                },
+                .None => {
+                    match find_str(rest, "\npub fn ") {
+                        .Some(next) => {
+                            head.push(rest[next + 1..rest.len()])
+                            head
+                        },
+                        .None => head,
+                    }
+                },
+            }
+        },
+        .None => prelude.clone(),
+    }
+}
+
+priv fn finish_stitch(prelude_source: str, lines: Vec<str>, move line_map: Map<u64, LineMapEntry>, move cell_ids: Vec<str>, move errors: Vec<Diagnostic>, wasm: bool) -> Stitch {
+    let main_blood = std.text.join(lines, "\n")
+    main_blood.push("\n")
+    let raw_dn = if wasm { strip_dn_read_data(prelude_source) } else { prelude_source.clone() }
+    let dn_blood = if raw_dn.ends_with("\n") { raw_dn.clone() } else {
+        let d = raw_dn.clone()
+        d.push("\n")
+        d
+    }
+    let package_blood = if wasm { PACKAGE_BLOOD_WASM } else { PACKAGE_BLOOD }
+    let sha = if wasm { hash_sources_wasm(package_blood, dn_blood, main_blood) } else { hash_sources(package_blood, dn_blood, main_blood) }
+    let fatal = false
+    for e in errors {
+        if e.severity == "error" { fatal = true }
+    }
+    Stitch {
+        package_blood,
+        dn_blood,
+        main_blood,
+        line_map,
+        cell_ids,
+        sha256: sha,
+        errors,
+        ok: !fatal,
+    }
+}
+
 pub fn stitch_notebook(cells: Vec<CellIn>, prelude_source: str, mode: str, target: str) -> Stitch {
+    stitch_notebook_ex(cells, prelude_source, mode, target, false)
+}
+
+pub fn stitch_notebook_wasm(cells: Vec<CellIn>, prelude_source: str, mode: str, target: str) -> Stitch {
+    stitch_notebook_ex(cells, prelude_source, mode, target, true)
+}
+
+priv fn stitch_notebook_ex(cells: Vec<CellIn>, prelude_source: str, mode: str, target: str, wasm: bool) -> Stitch {
     let selected = select_cells(cells, mode, target)
     let errors: Vec<Diagnostic> = []
     let hoisted: Vec<HoistedItem> = []
@@ -344,7 +415,12 @@ pub fn stitch_notebook(cells: Vec<CellIn>, prelude_source: str, mode: str, targe
         emit_line(mut lines, mut line_map, "", item.cell_id.clone(), last_line, "marker", true)
     }
 
-    emit_line(mut lines, mut line_map, "pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {", "", 0, "marker", false)
+    let main_sig = if wasm {
+        "pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {"
+    } else {
+        "pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {"
+    }
+    emit_line(mut lines, mut line_map, main_sig, "", 0, "marker", false)
 
     for block in bodies {
         let marker = "    // @dnb-cell:"
@@ -372,26 +448,5 @@ pub fn stitch_notebook(cells: Vec<CellIn>, prelude_source: str, mode: str, targe
     emit_line(mut lines, mut line_map, "    0", "", 0, "marker", false)
     emit_line(mut lines, mut line_map, "}", "", 0, "marker", false)
 
-    let main_blood = std.text.join(lines, "\n")
-    main_blood.push("\n")
-    let dn_blood = if prelude_source.ends_with("\n") { prelude_source.clone() } else {
-        let d = prelude_source.clone()
-        d.push("\n")
-        d
-    }
-    let sha = hash_sources(PACKAGE_BLOOD, dn_blood, main_blood)
-    let fatal = false
-    for e in errors {
-        if e.severity == "error" { fatal = true }
-    }
-    Stitch {
-        package_blood: PACKAGE_BLOOD,
-        dn_blood,
-        main_blood,
-        line_map,
-        cell_ids,
-        sha256: sha,
-        errors,
-        ok: !fatal,
-    }
+    finish_stitch(prelude_source, lines, move line_map, move cell_ids, move errors, wasm)
 }

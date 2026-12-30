@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   cancelJob,
   checkNotebook,
+  compileToWasm,
   executeNotebook,
   fetchHealth,
   fetchNotebook,
@@ -9,6 +10,11 @@ import {
   restartKernel,
   type ExecuteHandle,
 } from './api/kernel';
+import {
+  hasCachedWasm,
+  loadCachedWasm,
+  runNotebookInBrowserWasm,
+} from './api/wasiRunner';
 import {
   createBlankNotebook,
   createCellId,
@@ -26,6 +32,7 @@ import {
   listLocalNotebooks,
   loadStoredNotebook,
   newLocalId,
+  NOTEBOOK_KEY_PREFIX,
   readUiState,
   resetSessionId,
   saveStoredNotebook,
@@ -33,19 +40,24 @@ import {
   writeUiState,
   type LocalNotebookEntry,
 } from './format/local';
+import { downloadHtmlReport } from './format/htmlExport';
 import { buildShareUrl, decodeShareHash } from './format/share';
-import { CellItem } from './components/CellItem';
+import { extractNotebookSymbols, type NotebookSymbol } from './format/symbols';
+import { CellItem, type CellItemHandle } from './components/CellItem';
 import { CommandPalette, type PaletteAction } from './components/CommandPalette';
+import { DataFilesBar } from './components/DataFilesBar';
 import { GalleryHero } from './components/GalleryHero';
-import { Header, type KernelUiStatus } from './components/Header';
+import { Header, type EngineMode, type KernelUiStatus } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import type {
   CellOutput,
   CellStatus,
   Diagnostic,
   ExecuteMode,
+  KernelEventHandlers,
   NotebookCell,
   NotebookDoc,
+  NotebookFile,
   NotebookSummary,
 } from './types';
 
@@ -66,6 +78,12 @@ interface DnAutomation {
     busy: boolean;
     cells: Array<{ id: string; type: string; status: string; outputCount: number }>;
   };
+}
+
+interface DeletedCell {
+  index: number;
+  cell: NotebookCell;
+  focusIndex: number;
 }
 
 declare global {
@@ -101,8 +119,22 @@ function downloadText(filename: string, text: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
+function downloadBytes(filename: string, bytes: Uint8Array, mime: string) {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function cloneDoc(doc: NotebookDoc): NotebookDoc {
-  return parseNotebook(serializeNotebook(doc, 'session'));
+  const next = parseNotebook(serializeNotebook(doc, 'session'));
+  if (doc.files?.length) next.files = doc.files.map((file) => ({ ...file }));
+  return next;
 }
 
 function emptyOutputs(cell: NotebookCell): NotebookCell {
@@ -113,6 +145,82 @@ function emptyOutputs(cell: NotebookCell): NotebookCell {
     durationMs: null,
     status: 'idle',
   };
+}
+
+function notebookNeedsNative(doc: NotebookDoc | null): string | null {
+  if (!doc) return null;
+  if ((doc.files?.length ?? 0) > 0) return 'native required · data files';
+  const usesFs = doc.cells.some((cell) => /dn_read_data|std\.sys\.Fs|\/work\/data/.test(cell.source));
+  if (usesFs) return 'native required · /work/data';
+  return null;
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest('.cm-editor')) return true;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+}
+
+const DATA_FILE_NAME_RE = /^[A-Za-z0-9._-]+$/;
+
+function normalizeFiles(raw: unknown): NotebookFile[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NotebookFile[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.name !== 'string' || typeof record.content !== 'string') continue;
+    if (!DATA_FILE_NAME_RE.test(record.name)) continue;
+    out.push({ name: record.name, content: record.content });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+function filesFromStoredJson(id: string): NotebookFile[] {
+  try {
+    const raw = localStorage.getItem(`${NOTEBOOK_KEY_PREFIX}${id}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { files?: unknown };
+    return normalizeFiles(parsed.files);
+  } catch {
+    return [];
+  }
+}
+
+function attachFiles(doc: NotebookDoc, files: NotebookFile[]): NotebookDoc {
+  if (doc.files?.length) return doc;
+  if (files.length === 0) return doc;
+  return { ...doc, files };
+}
+
+async function fetchCuratedFiles(slug: string): Promise<NotebookFile[]> {
+  try {
+    const response = await fetch(`/api/notebooks/${encodeURIComponent(slug)}`);
+    if (!response.ok) return [];
+    const body = await response.json() as Record<string, unknown>;
+    const notebook = typeof body.notebook === 'object' && body.notebook !== null
+      ? body.notebook as Record<string, unknown>
+      : body;
+    return normalizeFiles(notebook.files);
+  } catch {
+    return [];
+  }
+}
+
+function persistFilesAlongside(id: string, files: NotebookFile[] | undefined) {
+  try {
+    const key = `${NOTEBOOK_KEY_PREFIX}${id}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (files && files.length > 0) parsed.files = files;
+    else delete parsed.files;
+    localStorage.setItem(key, `${JSON.stringify(parsed, null, 2)}\n`);
+  } catch {
+    /* serializeNotebook may already persist files */
+  }
 }
 
 export default function App() {
@@ -136,6 +244,9 @@ export default function App() {
   const [diagnostics, setDiagnostics] = useState<Record<string, Diagnostic[]>>({});
   const [sessionId, setSessionId] = useState(() => getSessionId());
   const [ready, setReady] = useState(false);
+  const [engineMode, setEngineMode] = useState<EngineMode>('native');
+  const [wasmOfflineReady, setWasmOfflineReady] = useState(false);
+  const [deletedToast, setDeletedToast] = useState(false);
 
   const docRef = useRef(doc);
   const busyRef = useRef(busy);
@@ -150,6 +261,15 @@ export default function App() {
   const runCellRef = useRef<(index: number, mode?: 'advance' | 'stay' | 'insert') => Promise<void>>(async () => {});
   const runAllRef = useRef<() => Promise<void>>(async () => {});
   const openNotebookRef = useRef<(slug: string, run?: boolean) => Promise<void>>(async () => {});
+  const checkRef = useRef<() => Promise<void>>(async () => {});
+  const undoDeleteRef = useRef<() => void>(() => {});
+  const splitRef = useRef<(index: number) => void>(() => {});
+  const mergeRef = useRef<(index: number) => void>(() => {});
+  const cellHandles = useRef<Map<string, CellItemHandle>>(new Map());
+  const deletedStack = useRef<DeletedCell[]>([]);
+  const focusIndexRef = useRef(focusIndex);
+  const engineRef = useRef(engineMode);
+  const symbolsRef = useRef<NotebookSymbol[]>([]);
 
   docRef.current = doc;
   busyRef.current = busy;
@@ -157,9 +277,16 @@ export default function App() {
   storageRef.current = storageId;
   sidebarOpenRef.current = sidebarOpen;
   paletteOpenRef.current = paletteOpen;
+  focusIndexRef.current = focusIndex;
+  engineRef.current = engineMode;
 
   const gallery = route.kind === 'gallery';
   const kernelStatus: KernelUiStatus = kernelDead || kernelError ? 'error' : busy ? 'running' : 'idle';
+  const symbols = useMemo(() => extractNotebookSymbols(doc?.cells ?? []), [doc]);
+  symbolsRef.current = symbols;
+  const wasmBlockedReason = engineMode === 'wasm' ? notebookNeedsNative(doc) : null;
+
+  const getSymbols = useCallback(() => symbolsRef.current, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -182,6 +309,7 @@ export default function App() {
     if (!result.ok) {
       setSaveError('Local save failed — export .dnb.json now.');
     } else {
+      persistFilesAlongside(id, next.files);
       setSaveError(null);
       refreshLocals();
     }
@@ -214,14 +342,23 @@ export default function App() {
     setFocusIndex(0);
     setDiagnostics({});
     setLoadError(null);
+    deletedStack.current = [];
+    setDeletedToast(false);
     writeUiState({ lastOpenId: id });
+    const cells = next.cells.map((c) => ({ id: c.id, type: c.type, source: c.source }));
+    void loadCachedWasm(cells, next.files).then(() => {
+      setWasmOfflineReady(hasCachedWasm(cells, next.files));
+    }).catch(() => {
+      setWasmOfflineReady(hasCachedWasm(cells, next.files));
+    });
   }, []);
 
   const openCurated = useCallback(async (slug: string) => {
     try {
-      const original = await fetchNotebook(slug);
+      const original = attachFiles(await fetchNotebook(slug), await fetchCuratedFiles(slug));
       const hash = hashNotebookSource(original);
-      const stored = loadStoredNotebook(curatedId(slug));
+      const storedRaw = loadStoredNotebook(curatedId(slug));
+      const stored = storedRaw ? attachFiles(storedRaw, filesFromStoredJson(curatedId(slug))) : null;
       const prevHash = getOriginalHash(slug);
       setOriginalHash(slug, hash);
       if (stored && hashNotebookSource(stored) !== hash) {
@@ -238,11 +375,12 @@ export default function App() {
   }, [applyDoc, navigate]);
 
   const openLocal = useCallback((id: string) => {
-    const stored = loadStoredNotebook(id);
-    if (!stored) {
+    const storedRaw = loadStoredNotebook(id);
+    if (!storedRaw) {
       setLoadError('local notebook missing');
       return;
     }
+    const stored = attachFiles(storedRaw, filesFromStoredJson(id));
     applyDoc(stored, id, true);
     navigate(localPath(id));
   }, [applyDoc, navigate]);
@@ -298,6 +436,157 @@ export default function App() {
     }));
   }, [patchDoc]);
 
+  const setFiles = useCallback((files: NotebookFile[]) => {
+    patchDoc((prev) => ({ ...prev, files }));
+  }, [patchDoc]);
+
+  const kernelHandlers = useCallback((): KernelEventHandlers => ({
+    onStatus: (ev) => {
+      setDoc((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          cells: prev.cells.map((cell) =>
+            cell.id === ev.cellId ? { ...cell, status: ev.status } : cell,
+          ),
+        };
+      });
+    },
+    onStdout: (ev) => {
+      setDoc((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          cells: prev.cells.map((cell) => {
+            if (cell.id !== ev.cellId) return cell;
+            const outputs = [...(cell.outputs ?? [])];
+            const last = outputs[outputs.length - 1];
+            if (last?.outputType === 'stream') {
+              const prevText = String(last.data['text/plain'] ?? '');
+              outputs[outputs.length - 1] = {
+                outputType: 'stream',
+                data: { 'text/plain': prevText + ev.text },
+              };
+            } else {
+              outputs.push({ outputType: 'stream', data: { 'text/plain': ev.text } });
+            }
+            return { ...cell, outputs };
+          }),
+        };
+      });
+    },
+    onStderr: (ev) => {
+      setDoc((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          cells: prev.cells.map((cell) => {
+            if (cell.id !== ev.cellId) return cell;
+            const outputs = [...(cell.outputs ?? [])];
+            outputs.push({ outputType: 'stderr', data: { 'text/plain': ev.text, 'text/stderr': ev.text } });
+            return { ...cell, outputs };
+          }),
+        };
+      });
+    },
+    onDiagnostic: (ev) => {
+      if (!ev.cellId) return;
+      setDiagnostics((prev) => ({
+        ...prev,
+        [ev.cellId as string]: [...(prev[ev.cellId as string] ?? []), ev],
+      }));
+      setDoc((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          cells: prev.cells.map((cell) => {
+            if (cell.id !== ev.cellId) return cell;
+            const outputs = [...(cell.outputs ?? [])];
+            outputs.push({
+              outputType: 'diagnostic',
+              data: {
+                'text/plain': ev.rendered || ev.message,
+                'application/vnd.deathnotes.diagnostic+json': ev,
+              },
+            });
+            return { ...cell, outputs };
+          }),
+        };
+      });
+    },
+    onDisplay: (ev) => {
+      setDoc((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          cells: prev.cells.map((cell) =>
+            cell.id === ev.cellId
+              ? { ...cell, outputs: [...(cell.outputs ?? []), ev.output] }
+              : cell,
+          ),
+        };
+      });
+    },
+    onCellDone: (ev) => {
+      setDoc((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          cells: prev.cells.map((cell) =>
+            cell.id === ev.cellId
+              ? {
+                  ...cell,
+                  status: ev.status,
+                  executionCount: ev.executionCount,
+                  durationMs: ev.durationMs,
+                  outputs: ev.outputs?.length ? ev.outputs : cell.outputs,
+                }
+              : cell,
+          ),
+        };
+      });
+      if (ev.diagnostics?.length) {
+        setDiagnostics((prev) => ({ ...prev, [ev.cellId]: ev.diagnostics ?? [] }));
+      }
+      if (ev.status === 'error') setKernelError(true);
+    },
+    onDone: () => {
+      setBusy(false);
+      handleRef.current = null;
+      jobIdRef.current = null;
+    },
+    onFail: (ev) => {
+      setBusy(false);
+      setKernelError(true);
+      showToast(ev.message || ev.error);
+      handleRef.current = null;
+      jobIdRef.current = null;
+    },
+    onJobLost: () => {
+      setBusy(false);
+      setKernelError(true);
+      showToast('kernel restarted');
+      setDoc((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          cells: prev.cells.map((cell) =>
+            cell.status === 'running' || cell.status === 'queued'
+              ? {
+                  ...cell,
+                  status: 'error',
+                  outputs: [
+                    ...(cell.outputs ?? []),
+                    { outputType: 'error', data: { 'text/plain': 'kernel restarted' } } satisfies CellOutput,
+                  ],
+                }
+              : cell,
+          ),
+        };
+      });
+    },
+  }), [showToast]);
+
   const runJob = useCallback(async (mode: ExecuteMode, targetIndex?: number) => {
     const current = docRef.current;
     if (!current || busyRef.current) return;
@@ -326,161 +615,40 @@ export default function App() {
       };
     });
 
+    const req = {
+      sessionId: sessionRef.current,
+      mode,
+      targetCellId: target?.id,
+      cells: cellsPayload,
+      files: current.files,
+    };
+
     try {
-      const handle = await executeNotebook(
-        {
-          sessionId: sessionRef.current,
-          mode,
-          targetCellId: target?.id,
-          cells: cellsPayload,
-        },
-        {
-          onStatus: (ev) => {
-            setDoc((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                cells: prev.cells.map((cell) =>
-                  cell.id === ev.cellId ? { ...cell, status: ev.status } : cell,
-                ),
-              };
-            });
-          },
-          onStdout: (ev) => {
-            setDoc((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                cells: prev.cells.map((cell) => {
-                  if (cell.id !== ev.cellId) return cell;
-                  const outputs = [...(cell.outputs ?? [])];
-                  const last = outputs[outputs.length - 1];
-                  if (last?.outputType === 'stream') {
-                    const prevText = String(last.data['text/plain'] ?? '');
-                    outputs[outputs.length - 1] = {
-                      outputType: 'stream',
-                      data: { 'text/plain': prevText + ev.text },
-                    };
-                  } else {
-                    outputs.push({ outputType: 'stream', data: { 'text/plain': ev.text } });
-                  }
-                  return { ...cell, outputs };
-                }),
-              };
-            });
-          },
-          onStderr: (ev) => {
-            setDoc((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                cells: prev.cells.map((cell) => {
-                  if (cell.id !== ev.cellId) return cell;
-                  const outputs = [...(cell.outputs ?? [])];
-                  outputs.push({ outputType: 'stderr', data: { 'text/plain': ev.text, 'text/stderr': ev.text } });
-                  return { ...cell, outputs };
-                }),
-              };
-            });
-          },
-          onDiagnostic: (ev) => {
-            if (!ev.cellId) return;
-            setDiagnostics((prev) => ({
+      if (engineRef.current === 'wasm') {
+        const blocked = notebookNeedsNative(current);
+        if (blocked) {
+          setBusy(false);
+          showToast(`${blocked} — switch to native`);
+          setDoc((prev) => {
+            if (!prev) return prev;
+            return {
               ...prev,
-              [ev.cellId as string]: [...(prev[ev.cellId as string] ?? []), ev],
-            }));
-            setDoc((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                cells: prev.cells.map((cell) => {
-                  if (cell.id !== ev.cellId) return cell;
-                  const outputs = [...(cell.outputs ?? [])];
-                  outputs.push({
-                    outputType: 'diagnostic',
-                    data: {
-                      'text/plain': ev.rendered || ev.message,
-                      'application/vnd.deathnotes.diagnostic+json': ev,
-                    },
-                  });
-                  return { ...cell, outputs };
-                }),
-              };
-            });
-          },
-          onDisplay: (ev) => {
-            setDoc((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                cells: prev.cells.map((cell) =>
-                  cell.id === ev.cellId
-                    ? { ...cell, outputs: [...(cell.outputs ?? []), ev.output] }
-                    : cell,
-                ),
-              };
-            });
-          },
-          onCellDone: (ev) => {
-            setDoc((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                cells: prev.cells.map((cell) =>
-                  cell.id === ev.cellId
-                    ? {
-                        ...cell,
-                        status: ev.status,
-                        executionCount: ev.executionCount,
-                        durationMs: ev.durationMs,
-                        outputs: ev.outputs?.length ? ev.outputs : cell.outputs,
-                      }
-                    : cell,
-                ),
-              };
-            });
-            if (ev.diagnostics?.length) {
-              setDiagnostics((prev) => ({ ...prev, [ev.cellId]: ev.diagnostics ?? [] }));
-            }
-            if (ev.status === 'error') setKernelError(true);
-          },
-          onDone: () => {
-            setBusy(false);
-            handleRef.current = null;
-            jobIdRef.current = null;
-          },
-          onFail: (ev) => {
-            setBusy(false);
-            setKernelError(true);
-            showToast(ev.message || ev.error);
-            handleRef.current = null;
-            jobIdRef.current = null;
-          },
-          onJobLost: () => {
-            setBusy(false);
-            setKernelError(true);
-            showToast('kernel restarted');
-            setDoc((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                cells: prev.cells.map((cell) =>
-                  cell.status === 'running' || cell.status === 'queued'
-                    ? {
-                        ...cell,
-                        status: 'error',
-                        outputs: [
-                          ...(cell.outputs ?? []),
-                          { outputType: 'error', data: { 'text/plain': 'kernel restarted' } } satisfies CellOutput,
-                        ],
-                      }
-                    : cell,
-                ),
-              };
-            });
-          },
-        },
-      );
+              cells: prev.cells.map((cell) =>
+                pendingIds.has(cell.id) ? { ...cell, status: 'idle' as CellStatus } : cell,
+              ),
+            };
+          });
+          return;
+        }
+        const result = await runNotebookInBrowserWasm(req, kernelHandlers());
+        handleRef.current = result;
+        jobIdRef.current = result.jobId;
+        await result.done;
+        setWasmOfflineReady(result.cachedWasm || hasCachedWasm(cellsPayload, current.files));
+        return;
+      }
+
+      const handle = await executeNotebook(req, kernelHandlers());
       handleRef.current = handle;
       jobIdRef.current = handle.jobId;
       await handle.done;
@@ -491,7 +659,7 @@ export default function App() {
     } finally {
       setBusy(false);
     }
-  }, [showToast]);
+  }, [kernelHandlers, showToast]);
 
   const runCell = useCallback(async (index: number, after: 'advance' | 'stay' | 'insert' = 'stay') => {
     const current = docRef.current;
@@ -582,6 +750,43 @@ export default function App() {
     downloadText(`${current.metadata.slug}.blood`, exportToBlood(current), 'text/plain');
   }, []);
 
+  const exportHtml = useCallback(() => {
+    const current = docRef.current;
+    if (!current) return;
+    try {
+      downloadHtmlReport(current, `${current.metadata.slug}.html`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'html export failed');
+    }
+  }, [showToast]);
+
+  const exportWasm = useCallback(async () => {
+    const current = docRef.current;
+    if (!current) return;
+    try {
+      const cells = current.cells.map((c) => ({ id: c.id, type: c.type, source: c.source }));
+      const result = await compileToWasm({
+        mode: 'all',
+        cells,
+        files: current.files,
+      });
+      if (!result.ok) {
+        const map: Record<string, Diagnostic[]> = {};
+        for (const d of result.diagnostics) {
+          if (!d.cellId) continue;
+          map[d.cellId] = [...(map[d.cellId] ?? []), d];
+        }
+        setDiagnostics(map);
+        showToast(result.message || 'wasm compile failed');
+        return;
+      }
+      downloadBytes(`${current.metadata.slug}.wasm`, result.bytes, 'application/wasm');
+      setWasmOfflineReady(true);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'wasm export failed');
+    }
+  }, [showToast]);
+
   const shareNotebook = useCallback(async () => {
     const current = docRef.current;
     if (!current) return;
@@ -597,6 +802,125 @@ export default function App() {
       showToast(result.hash);
     }
   }, [showToast]);
+
+  const runCheck = useCallback(async () => {
+    const current = docRef.current;
+    if (!current) return;
+    try {
+      const res = await checkNotebook({
+        sessionId: sessionRef.current,
+        cells: current.cells.map((c) => ({ id: c.id, type: c.type, source: c.source })),
+        files: current.files,
+      });
+      const map: Record<string, Diagnostic[]> = {};
+      for (const d of res.diagnostics) {
+        if (!d.cellId) continue;
+        map[d.cellId] = [...(map[d.cellId] ?? []), d];
+      }
+      setDiagnostics(map);
+      showToast(res.ok ? 'check clean' : 'check found diagnostics');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'check failed');
+    }
+  }, [showToast]);
+
+  checkRef.current = runCheck;
+
+  const splitCell = useCallback((index: number) => {
+    const current = docRef.current;
+    if (!current) return;
+    const cell = current.cells[index];
+    if (!cell) return;
+    const handle = cellHandles.current.get(cell.id);
+    const offset = Math.max(0, Math.min(handle?.getCursorOffset() ?? cell.source.length, cell.source.length));
+    const before = cell.source.slice(0, offset);
+    const after = cell.source.slice(offset);
+    patchDoc((prev) => {
+      const cells = [...prev.cells];
+      cells[index] = { ...cells[index], source: before, outputs: [], executionCount: null, durationMs: null, status: 'idle' };
+      cells.splice(index + 1, 0, {
+        id: createCellId(),
+        type: cell.type,
+        source: after,
+        status: 'idle',
+      });
+      return { ...prev, cells };
+    });
+    setFocusIndex(index + 1);
+  }, [patchDoc]);
+
+  const mergeBelow = useCallback((index: number) => {
+    const current = docRef.current;
+    if (!current) return;
+    const cell = current.cells[index];
+    const next = current.cells[index + 1];
+    if (!cell || !next) {
+      showToast('no cell below to merge');
+      return;
+    }
+    if (cell.type !== next.type) {
+      showToast('merge needs adjacent cells of the same type');
+      return;
+    }
+    const joined = cell.source && next.source && !cell.source.endsWith('\n')
+      ? `${cell.source}\n${next.source}`
+      : `${cell.source}${next.source}`;
+    patchDoc((prev) => {
+      const cells = [...prev.cells];
+      cells[index] = {
+        ...cells[index],
+        source: joined,
+        outputs: [],
+        executionCount: null,
+        durationMs: null,
+        status: 'idle',
+      };
+      cells.splice(index + 1, 1);
+      return { ...prev, cells };
+    });
+    setFocusIndex(index);
+  }, [patchDoc, showToast]);
+
+  const deleteCell = useCallback((index: number) => {
+    const current = docRef.current;
+    if (!current || current.cells.length <= 1) return;
+    const cell = current.cells[index];
+    if (!cell) return;
+    deletedStack.current.push({ index, cell, focusIndex: focusIndexRef.current });
+    patchDoc((prev) => {
+      if (prev.cells.length <= 1) return prev;
+      return { ...prev, cells: prev.cells.filter((_, i) => i !== index) };
+    });
+    setFocusIndex(Math.max(0, Math.min(index, current.cells.length - 2)));
+    setDeletedToast(true);
+  }, [patchDoc]);
+
+  const undoDelete = useCallback(() => {
+    const entry = deletedStack.current.pop();
+    if (!entry) return;
+    patchDoc((prev) => {
+      const cells = [...prev.cells];
+      const at = Math.max(0, Math.min(entry.index, cells.length));
+      cells.splice(at, 0, entry.cell);
+      return { ...prev, cells };
+    });
+    setFocusIndex(entry.index);
+    if (deletedStack.current.length === 0) setDeletedToast(false);
+  }, [patchDoc]);
+
+  undoDeleteRef.current = undoDelete;
+  splitRef.current = splitCell;
+  mergeRef.current = mergeBelow;
+
+  const jumpSymbol = useCallback((symbol: NotebookSymbol) => {
+    setFocusIndex(symbol.cellIndex);
+    const node = document.querySelector(`[data-cell-index="${symbol.cellIndex}"]`);
+    node?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => {
+      const cell = docRef.current?.cells[symbol.cellIndex];
+      if (cell) cellHandles.current.get(cell.id)?.focusEditor();
+    }, 80);
+  }, []);
 
   useEffect(() => {
     const onPop = () => setRoute(parseRoute(window.location.pathname));
@@ -695,6 +1019,26 @@ export default function App() {
         e.preventDefault();
         void runAllRef.current();
       }
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        void checkRef.current();
+      }
+      if (mod && e.shiftKey && (e.key === '-' || e.key === '_')) {
+        if (!isTypingTarget(e.target)) {
+          e.preventDefault();
+          splitRef.current(focusIndexRef.current);
+        }
+      }
+      if (e.key === 'M' && e.shiftKey && !mod && !e.altKey && !isTypingTarget(e.target)) {
+        e.preventDefault();
+        mergeRef.current(focusIndexRef.current);
+      }
+      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey && !isTypingTarget(e.target)) {
+        if (deletedStack.current.length > 0) {
+          e.preventDefault();
+          undoDeleteRef.current();
+        }
+      }
       if (e.key === 'Escape') {
         if (paletteOpenRef.current) {
           setPaletteOpen(false);
@@ -746,13 +1090,20 @@ export default function App() {
     const actions: PaletteAction[] = [
       { id: 'gallery', label: 'open gallery', run: () => navigate('/') },
       { id: 'run-all', label: 'run all', hint: 'Ctrl/Cmd+Shift+Enter', run: () => void runAll() },
+      { id: 'check', label: 'check notebook', hint: 'Ctrl/Cmd+Shift+C', run: () => void runCheck() },
+      { id: 'split', label: 'split cell at cursor', hint: 'Ctrl/Cmd+Shift+-', run: () => splitCell(focusIndex) },
+      { id: 'merge', label: 'merge with cell below', hint: 'Shift+M', run: () => mergeBelow(focusIndex) },
       { id: 'stop', label: 'stop', run: () => void stopJob() },
       { id: 'restart', label: 'restart', run: () => void restart() },
       { id: 'new', label: 'new blank notebook', run: newBlank },
       { id: 'export-dnb', label: 'export .dnb.json', run: exportDnb },
       { id: 'export-blood', label: 'export .blood', run: exportBlood },
+      { id: 'export-html', label: 'export .html report', run: exportHtml },
+      { id: 'export-wasm', label: 'export .wasm (wasi)', run: () => void exportWasm() },
       { id: 'share', label: 'share link', run: () => void shareNotebook() },
       { id: 'fork', label: 'fork notebook', run: forkNotebook },
+      { id: 'engine-native', label: 'engine native', run: () => setEngineMode('native') },
+      { id: 'engine-wasm', label: 'engine wasm', run: () => setEngineMode('wasm') },
     ];
     if (route.kind === 'curated') {
       actions.push({ id: 'reset', label: 'reset to original', run: () => void resetOriginal() });
@@ -765,7 +1116,7 @@ export default function App() {
       });
     });
     return actions;
-  }, [catalog, exportBlood, exportDnb, forkNotebook, navigate, newBlank, openNotebook, resetOriginal, restart, route, runAll, shareNotebook, stopJob]);
+  }, [catalog, exportBlood, exportDnb, exportHtml, exportWasm, focusIndex, forkNotebook, mergeBelow, navigate, newBlank, openNotebook, resetOriginal, restart, route, runAll, runCheck, shareNotebook, splitCell, stopJob]);
 
   const title = doc?.metadata.title ?? 'Death Notes';
 
@@ -781,6 +1132,9 @@ export default function App() {
         bloodVersion={bloodVersion}
         busy={busy}
         canReset={route.kind === 'curated'}
+        engineMode={engineMode}
+        wasmOfflineReady={wasmOfflineReady}
+        wasmBlockedReason={wasmBlockedReason}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onGallery={() => navigate('/')}
         onNotebook={() => {
@@ -791,11 +1145,15 @@ export default function App() {
         onRunAll={() => void runAll()}
         onStop={() => void stopJob()}
         onRestart={() => void restart()}
+        onCheck={() => void runCheck()}
         onExportDnb={exportDnb}
         onExportBlood={exportBlood}
+        onExportHtml={exportHtml}
+        onExportWasm={() => void exportWasm()}
         onShare={() => void shareNotebook()}
         onFork={forkNotebook}
         onReset={() => void resetOriginal()}
+        onEngineMode={setEngineMode}
       />
 
         <div className="dn-shell">
@@ -806,6 +1164,8 @@ export default function App() {
             locals={locals}
             activeSlug={route.kind === 'curated' ? route.slug : null}
             activeLocalId={route.kind === 'local' ? route.id : null}
+            notebookOpen={!gallery && !!doc}
+            symbols={symbols}
             onClose={() => setSidebarOpen(false)}
             onNewBlank={newBlank}
             onImport={(file) => void importFile(file)}
@@ -818,6 +1178,7 @@ export default function App() {
               openLocal(id);
             }}
             onRetryCatalog={() => void loadCatalog()}
+            onJumpSymbol={jumpSymbol}
           />
       {gallery ? (
         <GalleryHero
@@ -838,13 +1199,25 @@ export default function App() {
             )}
             {saveError && <div className="dn-banner" data-tone="warn">{saveError}</div>}
             {loadError && <div className="dn-banner" data-tone="warn">{loadError}</div>}
+            {doc && (
+              <DataFilesBar
+                files={doc.files ?? []}
+                onChange={setFiles}
+                onToast={showToast}
+              />
+            )}
             {doc?.cells.map((cell, index) => (
               <CellItem
                 key={cell.id}
+                ref={(handle) => {
+                  if (handle) cellHandles.current.set(cell.id, handle);
+                  else cellHandles.current.delete(cell.id);
+                }}
                 cell={cell}
                 index={index}
                 focused={index === focusIndex}
                 diagnostics={diagnostics[cell.id] ?? []}
+                getSymbols={getSymbols}
                 onFocus={() => setFocusIndex(index)}
                 onChange={(source) => updateCell(index, { source })}
                 onRun={() => void runCell(index, 'stay')}
@@ -879,13 +1252,9 @@ export default function App() {
                     return { ...prev, cells };
                   });
                 }}
-                onDelete={() => {
-                  patchDoc((prev) => {
-                    if (prev.cells.length <= 1) return prev;
-                    return { ...prev, cells: prev.cells.filter((_, i) => i !== index) };
-                  });
-                  setFocusIndex((i) => Math.max(0, i - 1));
-                }}
+                onDelete={() => deleteCell(index)}
+                onSplit={() => splitCell(index)}
+                onMergeBelow={() => mergeBelow(index)}
               />
             ))}
             <div className="dn-add-row">
@@ -917,19 +1286,7 @@ export default function App() {
                 <button
                   type="button"
                   className="dn-text-btn"
-                  onClick={() => {
-                    void checkNotebook({
-                      sessionId,
-                      cells: doc.cells.map((c) => ({ id: c.id, type: c.type, source: c.source })),
-                    }).then((res) => {
-                      const map: Record<string, Diagnostic[]> = {};
-                      for (const d of res.diagnostics) {
-                        if (!d.cellId) continue;
-                        map[d.cellId] = [...(map[d.cellId] ?? []), d];
-                      }
-                      setDiagnostics(map);
-                    }).catch((err: unknown) => showToast(err instanceof Error ? err.message : 'check failed'));
-                  }}
+                  onClick={() => void runCheck()}
                 >
                   check
                 </button>
@@ -941,6 +1298,14 @@ export default function App() {
 
       <CommandPalette open={paletteOpen} actions={paletteActions} onClose={() => setPaletteOpen(false)} />
       {toast && <div className="dn-toast">{toast}</div>}
+      {deletedToast && (
+        <div className="dn-toast dn-undo-toast">
+          cell deleted ·{' '}
+          <button type="button" className="dn-text-btn" onClick={undoDelete}>
+            undo
+          </button>
+        </div>
+      )}
     </div>
   );
 }

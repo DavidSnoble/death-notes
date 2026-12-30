@@ -1,21 +1,32 @@
-import { useEffect, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap, drawSelection, highlightSpecialChars } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment } from '@codemirror/commands';
-import { bracketMatching, indentOnInput, indentUnit } from '@codemirror/language';
+import { bracketMatching, codeFolding, foldGutter, foldKeymap, indentOnInput, indentUnit } from '@codemirror/language';
+import { acceptCompletion, completionKeymap } from '@codemirror/autocomplete';
 import { linter, lintGutter, setDiagnostics, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
 import { bloodEditorTheme, bloodHighlighting, bloodLanguage } from './bloodLang';
+import { bloodAutocompletion, bloodHoverTooltip } from './bloodComplete';
+import { bloodFoldService } from './bloodFold';
+import type { NotebookSymbol } from '../format/symbols';
 import type { Diagnostic } from '../types';
+
+export interface CodeEditorHandle {
+  getCursorOffset: () => number;
+  focus: () => void;
+}
 
 export interface CodeEditorProps {
   value: string;
   readOnly?: boolean;
   diagnostics?: Diagnostic[];
+  getSymbols?: () => NotebookSymbol[];
   onChange: (value: string) => void;
   onRunAdvance?: () => void;
   onRunStay?: () => void;
   onRunInsert?: () => void;
   onFocus?: () => void;
+  onSplitAtCursor?: () => void;
 }
 
 function toCmDiagnostics(view: EditorView, diagnostics: Diagnostic[]): CmDiagnostic[] {
@@ -43,16 +54,21 @@ function toCmDiagnostics(view: EditorView, diagnostics: Diagnostic[]): CmDiagnos
   return out;
 }
 
-export function CodeEditor({
-  value,
-  readOnly = false,
-  diagnostics = [],
-  onChange,
-  onRunAdvance,
-  onRunStay,
-  onRunInsert,
-  onFocus,
-}: CodeEditorProps) {
+export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
+  {
+    value,
+    readOnly = false,
+    diagnostics = [],
+    getSymbols,
+    onChange,
+    onRunAdvance,
+    onRunStay,
+    onRunInsert,
+    onFocus,
+    onSplitAtCursor,
+  },
+  ref,
+) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -60,6 +76,8 @@ export function CodeEditor({
   const runStayRef = useRef(onRunStay);
   const runInsertRef = useRef(onRunInsert);
   const focusRef = useRef(onFocus);
+  const splitRef = useRef(onSplitAtCursor);
+  const symbolsRef = useRef(getSymbols);
   const readOnlyComp = useRef(new Compartment());
   const wrapComp = useRef(new Compartment());
 
@@ -68,12 +86,20 @@ export function CodeEditor({
   runStayRef.current = onRunStay;
   runInsertRef.current = onRunInsert;
   focusRef.current = onFocus;
+  splitRef.current = onSplitAtCursor;
+  symbolsRef.current = getSymbols;
+
+  useImperativeHandle(ref, () => ({
+    getCursorOffset: () => viewRef.current?.state.selection.main.head ?? 0,
+    focus: () => viewRef.current?.focus(),
+  }));
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
     const wrapNow = window.innerWidth < 720;
+    const getSyms = () => symbolsRef.current?.() ?? [];
     const view = new EditorView({
       parent: host,
       state: EditorState.create({
@@ -88,8 +114,13 @@ export function CodeEditor({
           bracketMatching(),
           indentOnInput(),
           indentUnit.of('  '),
+          codeFolding(),
+          foldGutter({ openText: '▾', closedText: '▸' }),
+          bloodFoldService,
           lintGutter(),
           linter(() => []),
+          bloodAutocompletion(getSyms),
+          bloodHoverTooltip(getSyms),
           keymap.of([
             {
               key: 'Shift-Enter',
@@ -116,7 +147,20 @@ export function CodeEditor({
               key: 'Mod-/',
               run: toggleComment,
             },
+            {
+              key: 'Mod-Shift--',
+              run: () => {
+                splitRef.current?.();
+                return true;
+              },
+            },
+            {
+              key: 'Tab',
+              run: acceptCompletion,
+            },
             indentWithTab,
+            ...completionKeymap,
+            ...foldKeymap,
             ...defaultKeymap,
             ...historyKeymap,
           ]),
@@ -181,4 +225,4 @@ export function CodeEditor({
   }, [diagnostics]);
 
   return <div className="dn-editor" data-dn="cell-editor" ref={hostRef} />;
-}
+});

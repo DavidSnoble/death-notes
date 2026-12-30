@@ -14,13 +14,13 @@
     ],
     "bloodVersion": "0.0.26",
     "createdAt": "2026-12-29T21:00:00Z",
-    "updatedAt": "2026-12-29T21:00:00Z"
+    "updatedAt": "2026-12-30T04:00:00Z"
   },
   "cells": [
     {
       "id": "c_hpintro01",
       "type": "markdown",
-      "source": "# House Price Linear Regression\n\nFit a two-feature linear model to twelve houses in **pure Blood 0.0.26**. No Python kernel and no dataframe library — structs, `Vec`, and the standard library.\n\nThe target is sale price in thousands of dollars. Features are `sqft` and `beds`.\n\n**Ordinary least squares (OLS)** solves the normal equations `(XᵀX) β = Xᵀy` in closed form. This notebook builds the 3×3 Gram matrix for `[1, sqft, beds]` and solves it with Gaussian elimination.\n\n**Gradient descent** starts at zero weights and walks downhill on mean squared error. Raw square footage is about 1000× larger than bedroom count, so the training cell scales `sqft / 1000` and `beds / 5` before each step, then unscales the fitted weights.\n\nRun cells top to bottom. Locals flow forward because Death Notes stitches every code cell into one Blood `main`. Edit `lr` / `epochs` or the query house and re-run.\n\nLanguage docs: [blood-lang.org](https://blood-lang.org)\n"
+      "source": "# House Price Linear Regression\n\nFit a two-feature linear model to twelve houses in **pure Blood 0.0.26**. No Python kernel and no dataframe library — structs, `Vec`, and the standard library.\n\nThe target is sale price in thousands of dollars. Features are `sqft` and `beds`. The linear predictor is\n\n$$\\hat{y} = \\beta_0 + \\beta_1 x_{\\text{sqft}} + \\beta_2 x_{\\text{beds}}$$\n\n**Ordinary least squares (OLS)** solves the normal equations in closed form:\n\n$$\\beta = (X^\\top X)^{-1} X^\\top y$$\n\nThis notebook builds the 3×3 Gram matrix for `[1, sqft, beds]` and solves it with Gaussian elimination. Fit quality uses mean squared error and the coefficient of determination $R^2$:\n\n$$\\text{MSE} = \\frac{1}{n}\\sum_{i=1}^{n}(y_i - \\hat{y}_i)^2$$\n\n**Gradient descent** starts at zero weights and walks downhill on mean squared error. Raw square footage is about 1000× larger than bedroom count, so the training cell scales `sqft / 1000` and `beds / 5` before each step, then unscales the fitted weights.\n\nRun cells top to bottom. Locals flow forward because Death Notes stitches every code cell into one Blood `main`. Edit `lr` / `epochs` or the query house and re-run.\n\nLanguage docs: [blood-lang.org](https://blood-lang.org)\n"
     },
     {
       "id": "c_hpdata002",

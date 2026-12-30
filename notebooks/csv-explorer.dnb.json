@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "kind": "deathnote",
+  "metadata": {
+    "title": "CSV Data Explorer & Regression",
+    "slug": "csv-explorer",
+    "description": "Read an attached cities.csv from the read-only /work/data sandbox, parse it in pure Blood, and chart median rent against transit score.",
+    "author": "Death Notes",
+    "tags": [
+      "data",
+      "csv",
+      "files",
+      "charts"
+    ],
+    "bloodVersion": "0.0.26",
+    "createdAt": "2026-12-30T04:00:00Z",
+    "updatedAt": "2026-12-30T04:00:00Z"
+  },
+  "files": [
+    {
+      "name": "cities.csv",
+      "content": "city,transit_score,median_rent,sunny_days\nNew York,89,3450,224\nSan Francisco,80,3200,259\nChicago,65,1850,189\nBoston,74,2800,201\nWashington,73,2300,212\nSeattle,60,2100,152\nPhiladelphia,67,1550,206\nLos Angeles,52,2400,284\nDenver,48,1750,245\nAustin,42,1650,228\nAtlanta,48,1600,217\nMiami,57,2300,248\nPortland,54,1550,144\nMinneapolis,61,1450,198\nSan Diego,40,2500,266\n"
+    }
+  ],
+  "cells": [
+    {
+      "id": "c_csvintro01",
+      "type": "markdown",
+      "source": "# CSV Data Explorer & Regression\n\nDeath Notes mounts attached data files **read-only** at `/work/data/<name>`. This notebook ships `cities.csv` — fifteen cities with transit score, median rent, and sunny days. Cell 2 loads it with `dn_read_data(\"cities.csv\")?`, which reads `/work/data/cities.csv` inside the sandbox.\n\nPearson correlation between two columns $x$ and $y$ is\n\n$$r = \\frac{\\sum (x_i - \\bar{x})(y_i - \\bar{y})}{\\sqrt{\\sum (x_i - \\bar{x})^2 \\sum (y_i - \\bar{y})^2}}$$\n\nA later cell fits the linear trend `median_rent ~ transit_score` and charts the scatter with a crimson fit line.\n\nLanguage docs: [blood-lang.org](https://blood-lang.org)\n"
+    },
+    {
+      "id": "c_csvread02",
+      "type": "code",
+      "source": "pub struct City { name: str, transit_score: f64, median_rent: f64, sunny_days: f64 }\n\npriv fn parse_f64_or0(s: str) -> f64 {\n    try { std.num.parse_f64(s.trim())? } catch { std.Malformed { .. } => 0.0 }\n}\n\npriv fn parse_cities(raw: str) -> Vec<City> {\n    let rows: Vec<City> = []\n    let first = true\n    for line in raw.lines() {\n        let t = line.trim()\n        if t.is_empty() { continue }\n        if first {\n            first = false\n            continue\n        }\n        let cols = t.split(\",\")\n        if cols.len() < 4 { continue }\n        rows.push(City {\n            name: cols[0].trim()\n            transit_score: parse_f64_or0(cols[1])\n            median_rent: parse_f64_or0(cols[2])\n            sunny_days: parse_f64_or0(cols[3])\n        })\n    }\n    rows\n}\n\npriv fn json_push_f64(mut json: str, x: f64, places: u64) {\n    json.push(dn_fmt(x, places))\n}\n\npriv fn cities_table_json(data: Vec<City>) -> str {\n    let json = \"{\\\"columns\\\":[{\\\"key\\\":\\\"city\\\",\\\"label\\\":\\\"city\\\",\\\"type\\\":\\\"str\\\"},{\\\"key\\\":\\\"transit_score\\\",\\\"label\\\":\\\"transit score\\\",\\\"type\\\":\\\"f64\\\"},{\\\"key\\\":\\\"median_rent\\\",\\\"label\\\":\\\"median rent\\\",\\\"type\\\":\\\"f64\\\"},{\\\"key\\\":\\\"sunny_days\\\",\\\"label\\\":\\\"sunny days\\\",\\\"type\\\":\\\"f64\\\"}],\\\"rows\\\":[\"\n    let first = true\n    let i: u64 = 0\n    while i < data.len() {\n        let c = data[i]\n        if !first { json.push(\",\") }\n        first = false\n        json.push(\"{\\\"city\\\":\\\"\")\n        json.push(c.name)\n        json.push(\"\\\",\\\"transit_score\\\":\")\n        json_push_f64(mut json, c.transit_score, 0)\n        json.push(\",\\\"median_rent\\\":\")\n        json_push_f64(mut json, c.median_rent, 0)\n        json.push(\",\\\"sunny_days\\\":\")\n        json_push_f64(mut json, c.sunny_days, 0)\n        json.push(\"}\")\n        i += 1\n    }\n    json.push(\"]}\")\n    json\n}\n\nlet raw = dn_read_data(\"cities.csv\")?\nlet cities = parse_cities(raw)\nlet n = cities.len()\nstd.sys.Stdio.write_out(\"rows=$n\\n\")?\nlet table = cities_table_json(cities)\ndn_table(table)?\n"
+    },
+    {
+      "id": "c_csvstat03",
+      "type": "code",
+      "source": "priv fn col_transit(data: Vec<City>) -> Vec<f64> {\n    let xs: Vec<f64> = []\n    let i: u64 = 0\n    while i < data.len() {\n        xs.push(data[i].transit_score)\n        i += 1\n    }\n    xs\n}\n\npriv fn col_rent(data: Vec<City>) -> Vec<f64> {\n    let ys: Vec<f64> = []\n    let i: u64 = 0\n    while i < data.len() {\n        ys.push(data[i].median_rent)\n        i += 1\n    }\n    ys\n}\n\npriv fn mean_of(xs: Vec<f64>) -> f64 {\n    let s: f64 = 0.0\n    for x in xs { s += x }\n    s / xs.len().to_f64()\n}\n\npriv fn min_of(xs: Vec<f64>) -> f64 {\n    let m = xs[0]\n    for x in xs { if x < m { m = x } }\n    m\n}\n\npriv fn max_of(xs: Vec<f64>) -> f64 {\n    let m = xs[0]\n    for x in xs { if x > m { m = x } }\n    m\n}\n\npriv fn stdev_of(xs: Vec<f64>) -> f64 {\n    let mu = mean_of(xs)\n    let s: f64 = 0.0\n    for x in xs {\n        let d = x - mu\n        s += d * d\n    }\n    std.f64.sqrt(s / xs.len().to_f64())\n}\n\npriv fn pearson(xs: Vec<f64>, ys: Vec<f64>) -> f64 {\n    let mx = mean_of(xs)\n    let my = mean_of(ys)\n    let num: f64 = 0.0\n    let dx: f64 = 0.0\n    let dy: f64 = 0.0\n    let i: u64 = 0\n    while i < xs.len() {\n        let a = xs[i] - mx\n        let b = ys[i] - my\n        num += a * b\n        dx += a * a\n        dy += b * b\n        i += 1\n    }\n    num / std.f64.sqrt(dx * dy)\n}\n\npriv fn fit_rent(xs: Vec<f64>, ys: Vec<f64>) -> (f64, f64) {\n    let mx = mean_of(xs)\n    let my = mean_of(ys)\n    let num: f64 = 0.0\n    let den: f64 = 0.0\n    let i: u64 = 0\n    while i < xs.len() {\n        let a = xs[i] - mx\n        num += a * (ys[i] - my)\n        den += a * a\n        i += 1\n    }\n    let slope = num / den\n    let intercept = my - slope * mx\n    (intercept, slope)\n}\n\nlet transit = col_transit(cities)\nlet rent = col_rent(cities)\nlet mean_transit = mean_of(transit)\nlet mean_rent = mean_of(rent)\nlet min_rent = min_of(rent)\nlet max_rent = max_of(rent)\nlet sd_rent = stdev_of(rent)\nlet r = pearson(transit, rent)\nlet fit = fit_rent(transit, rent)\nlet intercept = fit.0\nlet slope = fit.1\nlet mt = dn_fmt2(mean_transit)\nlet mr = dn_fmt2(mean_rent)\nlet mn = dn_fmt2(min_rent)\nlet mxr = dn_fmt2(max_rent)\nlet sd = dn_fmt2(sd_rent)\nlet rr = dn_fmt4(r)\nlet b0 = dn_fmt2(intercept)\nlet b1 = dn_fmt2(slope)\nstd.sys.Stdio.write_out(\"transit mean=$mt\\n\")?\nstd.sys.Stdio.write_out(\"rent mean=$mr  min=$mn  max=$mxr  sd=$sd\\n\")?\nstd.sys.Stdio.write_out(\"pearson r=$rr\\n\")?\nstd.sys.Stdio.write_out(\"fit median_rent = $b0 + $b1 * transit_score\\n\")?\n"
+    },
+    {
+      "id": "c_csvchrt04",
+      "type": "code",
+      "source": "priv fn scatter_fit_json(data: Vec<City>, intercept: f64, slope: f64) -> str {\n    let json = \"{\\\"kind\\\":\\\"scatter\\\",\\\"title\\\":\\\"median rent vs transit score\\\",\\\"xLabel\\\":\\\"transit score\\\",\\\"yLabel\\\":\\\"median rent\\\",\\\"series\\\":[{\\\"name\\\":\\\"cities\\\",\\\"style\\\":\\\"points\\\",\\\"color\\\":\\\"ink\\\",\\\"points\\\":[\"\n    let first = true\n    let i: u64 = 0\n    while i < data.len() {\n        let c = data[i]\n        if !first { json.push(\",\") }\n        first = false\n        json.push(\"[\")\n        json_push_f64(mut json, c.transit_score, 2)\n        json.push(\",\")\n        json_push_f64(mut json, c.median_rent, 2)\n        json.push(\"]\")\n        i += 1\n    }\n    json.push(\"]},{\\\"name\\\":\\\"fitted trend\\\",\\\"style\\\":\\\"line\\\",\\\"color\\\":\\\"accent\\\",\\\"points\\\":[\")\n    let min_x = data[0].transit_score\n    let max_x = data[0].transit_score\n    i = 0\n    while i < data.len() {\n        let score = data[i].transit_score\n        if score < min_x { min_x = score }\n        if score > max_x { max_x = score }\n        i += 1\n    }\n    let steps: u64 = 24\n    let i: u64 = 0\n    while i <= steps {\n        if i > 0 { json.push(\",\") }\n        let t = i.to_f64() / steps.to_f64()\n        let x = min_x + (max_x - min_x) * t\n        let y = intercept + slope * x\n        json.push(\"[\")\n        json_push_f64(mut json, x, 2)\n        json.push(\",\")\n        json_push_f64(mut json, y, 2)\n        json.push(\"]\")\n        i += 1\n    }\n    json.push(\"]}]}\")\n    json\n}\n\nlet chart = scatter_fit_json(cities, intercept, slope)\ndn_chart(chart)?\nlet html = \"<div><p><strong>CSV EXPLORER</strong></p><p>n=$n cities from /work/data/cities.csv</p><p>Pearson r=$rr</p><p>median_rent = $b0 + $b1 · transit_score</p><p>rent mean=$mr · sd=$sd</p></div>\"\ndn_html(html)?\n"
+    },
+    {
+      "id": "c_csvnote05",
+      "type": "markdown",
+      "source": "# Try this\n\nAttach your own `.csv` in the **Data Files** drawer, then change the `dn_read_data(\"cities.csv\")?` call to your filename and re-run. Keep the header row and numeric columns; the parser skips blank lines and reads the first four fields.\n\nThe sandbox still mounts files read-only at `/work/data/<name>`. Names must match `[A-Za-z0-9._-]+`.\n"
+    }
+  ]
+}

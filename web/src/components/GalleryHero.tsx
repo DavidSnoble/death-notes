@@ -27,6 +27,12 @@ const FEATURED: Array<{ slug: string; title: string; description: string; tags: 
     description: 'a short language tour: structs, match, failures, and stdout.',
     tags: ['intro', 'tour'],
   },
+  {
+    slug: 'csv-explorer',
+    title: 'csv data explorer',
+    description: 'read attached cities.csv, parse it in Blood, and chart rent against transit score.',
+    tags: ['data', 'csv', 'files', 'charts'],
+  },
 ];
 
 export interface GalleryHeroProps {

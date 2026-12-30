@@ -13,6 +13,7 @@ import type {
   CellType,
   NotebookCell,
   NotebookDoc,
+  NotebookFile,
   NotebookMetadata,
 } from '../types';
 
@@ -25,6 +26,19 @@ export const DEFAULT_AUTHOR = 'Death Notes';
 export const CELL_ID_PATTERN = /^c_[a-z0-9]{8,16}$/;
 /** Curated notebook slug. Also the path-traversal guard for `/api/notebooks/:slug`. */
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * Attached data file name. Deliberately narrow: the kernel mounts these at
+ * `/work/data/<name>`, so `..`, `/`, `\`, NUL, spaces and hidden-file prefixes
+ * are all rejected before anything touches the filesystem.
+ */
+export const DATA_FILE_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
+/** Kernel-side cap; mirrored here so the UI can refuse before a round trip. */
+export const MAX_DATA_FILES = 10;
+/** Total UTF-8 byte budget across every attached file. */
+export const MAX_DATA_FILE_BYTES = 2 * 1024 * 1024;
+/** Per-file body cap, so one pathological file cannot eat the whole budget. */
+export const MAX_DATA_FILE_CHARS = 1_000_000;
 
 export type NotebookFormatErrorReason =
   | 'invalid_json'
@@ -168,6 +182,64 @@ function normalizeStatus(raw: unknown): CellStatus {
     : 'idle';
 }
 
+/* ------------------------------------------------------------------ *
+ * attached data files
+ * ------------------------------------------------------------------ */
+
+/** True for a name the kernel will accept at `/work/data/<name>`. */
+export function isDataFileName(name: unknown): boolean {
+  if (typeof name !== 'string') return false;
+  if (name.length === 0 || name.length > 128) return false;
+  if (name === '.' || name === '..') return false;
+  if (name.startsWith('.')) return false;
+  return DATA_FILE_NAME_PATTERN.test(name);
+}
+
+function utf8ByteLength(text: string): number {
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).length;
+  // Legacy environments without TextEncoder: UTF-8 length by code point.
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i += 1;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+/**
+ * Normalize an untrusted `files` array: drop entries with unsafe names or
+ * non-string content, de-duplicate by name (last write wins), cap the count and
+ * the total byte budget. Order is preserved so serialization stays stable.
+ */
+export function normalizeNotebookFiles(raw: unknown): NotebookFile[] {
+  if (!Array.isArray(raw)) return [];
+  const byName = new Map<string, string>();
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const name = entry.name;
+    if (!isDataFileName(name)) continue;
+    const content = entry.content;
+    if (typeof content !== 'string') continue;
+    byName.set(name as string, content.length > MAX_DATA_FILE_CHARS ? content.slice(0, MAX_DATA_FILE_CHARS) : content);
+  }
+
+  const files: NotebookFile[] = [];
+  let budget = MAX_DATA_FILE_BYTES;
+  for (const [name, content] of byName) {
+    if (files.length >= MAX_DATA_FILES) break;
+    const bytes = utf8ByteLength(content);
+    if (bytes > budget) continue;
+    budget -= bytes;
+    files.push({ name, content });
+  }
+  return files;
+}
+
 function normalizeOutput(raw: unknown): CellOutput | null {
   if (!isRecord(raw)) return null;
   const outputType = typeof raw.outputType === 'string' ? raw.outputType : '';
@@ -222,7 +294,7 @@ const METADATA_KEYS = new Set([
   'extra',
 ]);
 
-const TOP_LEVEL_KEYS = new Set(['schemaVersion', 'kind', 'metadata', 'cells']);
+const TOP_LEVEL_KEYS = new Set(['schemaVersion', 'kind', 'metadata', 'cells', 'files']);
 
 function normalizeMetadata(
   raw: Record<string, unknown>,
@@ -323,12 +395,15 @@ export function parseNotebook(raw: string | unknown): NotebookDoc {
     if (cell) cells.push(cell);
   }
 
-  return {
+  const doc: NotebookDoc = {
     schemaVersion: NOTEBOOK_SCHEMA_VERSION,
     kind: NOTEBOOK_KIND,
     metadata,
     cells,
   };
+  const files = normalizeNotebookFiles(value.files);
+  if (files.length > 0) doc.files = files;
+  return doc;
 }
 
 /* ------------------------------------------------------------------ *
@@ -374,14 +449,19 @@ function serializeMetadata(metadata: NotebookMetadata): Record<string, unknown> 
 /**
  * Canonical JSON text. `source` mode is what git sees and what share links
  * carry; `session` mode is what localStorage keeps.
+ *
+ * Attached `files` are source, not runtime state, so they serialize in both
+ * modes; an empty or absent list is omitted entirely.
  */
 export function serializeNotebook(doc: NotebookDoc, mode: SerializeMode = 'source'): string {
-  const payload = {
+  const files = normalizeNotebookFiles(doc.files);
+  const payload: Record<string, unknown> = {
     schemaVersion: NOTEBOOK_SCHEMA_VERSION,
     kind: NOTEBOOK_KIND,
     metadata: serializeMetadata(doc.metadata),
-    cells: doc.cells.map((cell) => serializeCell(cell, mode)),
   };
+  if (files.length > 0) payload.files = files;
+  payload.cells = doc.cells.map((cell) => serializeCell(cell, mode));
   return `${JSON.stringify(payload, null, 2)}\n`;
 }
 
@@ -641,8 +721,9 @@ export function createBlankNotebook(bloodVersion: string = DEFAULT_BLOOD_VERSION
 
 /**
  * Fast deterministic hash of the *source* of a notebook (metadata title/slug +
- * every cell id/type/source). Used for "edited locally" detection against the
- * curated original and for cheap dirty checks.
+ * every cell id/type/source + every attached data file). Used for "edited
+ * locally" detection against the curated original, for cheap dirty checks, and
+ * as the browser WASI runner's compiled-`.wasm` cache key.
  */
 export function hashNotebookSource(doc: NotebookDoc): string {
   const chunks: string[] = [
@@ -652,6 +733,29 @@ export function hashNotebookSource(doc: NotebookDoc): string {
   ];
   for (const cell of doc.cells) {
     chunks.push(`${cell.id}\u0000${cell.type}\u0000${cell.source}`);
+  }
+  for (const file of normalizeNotebookFiles(doc.files)) {
+    chunks.push(`file\u0000${file.name}\u0000${file.content}`);
+  }
+  return fnv1a64(chunks.join('\u0001'));
+}
+
+/**
+ * Hash of just the compiled program's inputs — cell order, types, sources and
+ * attached files, with no metadata. This is the cache key for compiled
+ * `wasm32-wasip1` bytes: renaming a notebook must not invalidate its `.wasm`,
+ * and editing any cell (or any data file) must.
+ */
+export function hashNotebookProgram(
+  cells: ReadonlyArray<{ id: string; type: CellType; source: string }>,
+  files?: ReadonlyArray<NotebookFile> | null,
+): string {
+  const chunks: string[] = [`v${NOTEBOOK_SCHEMA_VERSION}`, 'program'];
+  for (const cell of cells) {
+    chunks.push(`${cell.id}\u0000${cell.type}\u0000${cell.source}`);
+  }
+  for (const file of normalizeNotebookFiles(files)) {
+    chunks.push(`file\u0000${file.name}\u0000${file.content}`);
   }
   return fnv1a64(chunks.join('\u0001'));
 }

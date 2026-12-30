@@ -13,13 +13,13 @@
     ],
     "bloodVersion": "0.0.26",
     "createdAt": "2026-12-29T21:00:00Z",
-    "updatedAt": "2026-12-29T21:00:00Z"
+    "updatedAt": "2026-12-30T04:00:00Z"
   },
   "cells": [
     {
       "id": "c_mcintro01",
       "type": "markdown",
-      "source": "# Monte Carlo π Estimation\n\nThrow darts at the unit square. The fraction that land inside the quarter circle `x² + y² ≤ 1` estimates `π / 4`, so `4 × hits / N` estimates `π`.\n\nThis notebook uses `std.rand.seeded(seed)` so a share link reproduces the same dart path. Defaults: `samples = 4000`, `seed = 7`.\n\nLanguage docs: [blood-lang.org](https://blood-lang.org)\n"
+      "source": "# Monte Carlo π Estimation\n\nThrow darts at the unit square. A dart lands inside the quarter circle when\n\n$$x^2 + y^2 \\le 1 \\implies \\hat{\\pi} = 4 \\cdot \\frac{\\text{hits}}{N}$$\n\nThe fraction that land inside estimates $\\pi / 4$, so $4 \\times \\text{hits} / N$ estimates $\\pi$.\n\nThis notebook uses `std.rand.seeded(seed)` so a share link reproduces the same dart path. Defaults: `samples = 4000`, `seed = 7`.\n\nLanguage docs: [blood-lang.org](https://blood-lang.org)\n"
     },
     {
       "id": "c_mcrun002",
@@ -44,7 +44,7 @@
     {
       "id": "c_mcnote06",
       "type": "markdown",
-      "source": "# Why the error shrinks slowly\n\nMonte Carlo error falls like `1 / sqrt(N)`. Quadrupling `samples` halves the typical miss. The seed makes the notebook reproducible — important for Death Notes share links.\n\nRaise `samples` toward `20000` if you want a tighter estimate; keep `seed = 7` to compare apples to apples.\n"
+      "source": "# Why the error shrinks slowly\n\nMonte Carlo error falls like $\\mathcal{O}(1/\\sqrt{N})$. Quadrupling `samples` halves the typical miss. The seed makes the notebook reproducible — important for Death Notes share links.\n\nRaise `samples` toward `20000` if you want a tighter estimate; keep `seed = 7` to compare apples to apples.\n"
     }
   ]
 }

@@ -26,6 +26,9 @@ export const MAX_SOURCE_BYTES = 64 * 1024;
 export const MAX_CELLS = 64;
 export const DEFAULT_TIMEOUT_MS = 10000;
 export const MAX_TIMEOUT_MS = 60000;
+export const FILE_NAME_RE = /^[A-Za-z0-9._-]+$/;
+export const MAX_NOTEBOOK_FILES = 10;
+export const MAX_NOTEBOOK_FILES_BYTES = 2 * 1024 * 1024;
 
 const BLOOD_HOME = process.env.BLOOD_HOME || '/home/dsnoble/.blood';
 const BWRAP = '/usr/bin/bwrap';
@@ -34,6 +37,50 @@ const TIMEOUT = '/usr/bin/timeout';
 
 export function cacheDir() {
   return process.env.CACHE_DIR || '/tmp/death-notes-cache/bins';
+}
+
+export function wasmCacheDir() {
+  return process.env.WASM_CACHE_DIR || join(dirname(cacheDir()), 'wasm');
+}
+
+export function collectNotebookFiles(options = {}) {
+  const raw = options.files ?? options.notebook?.files ?? options.doc?.files ?? [];
+  if (raw == null) return { ok: true, files: [] };
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: 'files must be an array', files: [] };
+  }
+  if (raw.length > MAX_NOTEBOOK_FILES) {
+    return { ok: false, error: `at most ${MAX_NOTEBOOK_FILES} data files`, files: [] };
+  }
+  const files = [];
+  const seen = new Set();
+  let total = 0;
+  for (const item of raw) {
+    const name = String(item?.name ?? '');
+    const content = String(item?.content ?? '');
+    if (!FILE_NAME_RE.test(name) || name === '.' || name === '..') {
+      return { ok: false, error: `invalid data file name ${JSON.stringify(name)}`, files: [] };
+    }
+    if (seen.has(name)) {
+      return { ok: false, error: `duplicate data file ${JSON.stringify(name)}`, files: [] };
+    }
+    seen.add(name);
+    total += Buffer.byteLength(content, 'utf8');
+    if (total > MAX_NOTEBOOK_FILES_BYTES) {
+      return { ok: false, error: 'data files exceed 2 MB total', files: [] };
+    }
+    files.push({ name, content });
+  }
+  return { ok: true, files };
+}
+
+async function writeDataFiles(dir, files) {
+  const dataDir = join(dir, 'data');
+  await mkdir(dataDir, { recursive: true });
+  for (const file of files) {
+    await writeFile(join(dataDir, file.name), file.content, { encoding: 'utf8', mode: 0o444 });
+  }
+  return dataDir;
 }
 
 export function compilerDbDir() {
@@ -301,20 +348,49 @@ export function checkCommand(workdir, dbdir) {
   };
 }
 
-export function execCommand(execdir, timeoutSec) {
+export function execCommand(execdir, timeoutSec, dataDir) {
+  const args = [...execBwrapArgs(execdir)];
+  if (dataDir) {
+    args.push('--ro-bind', dataDir, '/work/data');
+  }
+  args.push(
+    PRLIMIT,
+    '--as=268435456',
+    '--cpu=5',
+    '--nofile=64',
+    '--fsize=262144',
+    '--',
+    TIMEOUT,
+    String(timeoutSec),
+    '/work/app',
+  );
+  return { cmd: BWRAP, args };
+}
+
+export function wasmCompileCommand(workdir, dbdir) {
   return {
     cmd: BWRAP,
     args: [
-      ...execBwrapArgs(execdir),
+      ...compileBwrapArgs(workdir, dbdir),
       PRLIMIT,
-      '--as=268435456',
-      '--cpu=5',
-      '--nofile=64',
-      '--fsize=262144',
+      '--as=2147483648',
+      '--cpu=60',
+      '--nofile=256',
+      '--fsize=268435456',
       '--',
       TIMEOUT,
-      String(timeoutSec),
-      '/work/app',
+      '60',
+      'blood',
+      '--db',
+      '/opt/dn-db',
+      'build',
+      'notebook.main',
+      '--dev',
+      '--target',
+      'wasm32-wasip1',
+      '--offline',
+      '-o',
+      '/work/app.wasm',
     ],
   };
 }
@@ -322,6 +398,7 @@ export function execCommand(execdir, timeoutSec) {
 async function ensureDirs() {
   await mkdir(cacheDir(), { recursive: true });
   await mkdir(compilerDbDir(), { recursive: true });
+  await mkdir(wasmCacheDir(), { recursive: true });
 }
 
 async function fileExists(path) {
@@ -442,11 +519,30 @@ export async function runNotebook(options = {}) {
   const timeoutMs = clampTimeout(options.timeoutMs);
   const timeoutSec = Math.max(1, Math.ceil(timeoutMs / 1000));
   const job = options.job || null;
+  const packed = collectNotebookFiles(options);
   const stitch = stitchNotebook(cells, {
     preludeSource: options.preludeSource ?? loadPrelude(),
     targetCellId: options.targetCellId,
     mode,
   });
+
+  if (!packed.ok) {
+    return failResult({
+      diagnostics: [
+        {
+          severity: 'error',
+          code: 'invalid_files',
+          message: packed.error,
+          cellId: null,
+          line: 1,
+          column: 1,
+          rendered: packed.error,
+        },
+      ],
+      cellIds: stitch.cellIds,
+      error: packed.error,
+    });
+  }
 
   if ((cells || []).length > MAX_CELLS || sourceBytes(cells) > MAX_SOURCE_BYTES) {
     return failResult({
@@ -539,9 +635,10 @@ export async function runNotebook(options = {}) {
 
     await copyFile(binCache, join(execdir, 'app'));
     await chmod(join(execdir, 'app'), 0o755);
+    const dataDir = await writeDataFiles(execdir, packed.files);
 
     const t1 = Date.now();
-    const { cmd, args } = execCommand(execdir, timeoutSec);
+    const { cmd, args } = execCommand(execdir, timeoutSec, dataDir);
     const ran = await runBounded(cmd, args, { timeoutMs: timeoutMs + 1500, job });
     runMs = Date.now() - t1;
 
@@ -599,6 +696,110 @@ export async function runNotebook(options = {}) {
   } finally {
     if (ownedWork) await rm(workdir, { recursive: true, force: true });
     await rm(execdir, { recursive: true, force: true });
+    release();
+  }
+}
+
+export async function exportWasm(options = {}) {
+  const cells = options.cells || options.notebook?.cells || options.doc?.cells || [];
+  const mode = options.mode || 'all';
+  const stitch = stitchNotebook(cells, {
+    preludeSource: options.preludeSource ?? loadPrelude(),
+    targetCellId: options.targetCellId,
+    mode,
+    wasi: true,
+  });
+
+  if ((cells || []).length > MAX_CELLS || sourceBytes(cells) > MAX_SOURCE_BYTES) {
+    return {
+      ok: false,
+      diagnostics: [
+        {
+          severity: 'error',
+          code: 'too_large',
+          message: 'Notebook exceeds source or cell limits.',
+          cellId: null,
+          line: 1,
+          column: 1,
+          rendered: 'notebook too large',
+        },
+      ],
+      error: 'notebook too large',
+    };
+  }
+
+  if (stitch.errors.some((e) => e.severity === 'error')) {
+    return {
+      ok: false,
+      diagnostics: stitch.errors,
+      error: stitch.errors.find((e) => e.severity === 'error')?.message,
+    };
+  }
+
+  await acquire();
+  const workdir = options.workDir || (await mkdtemp(join(options.scratchDir || tmpdir(), 'dn-wasm-')));
+  const ownedWork = !options.workDir;
+  const t0 = Date.now();
+  try {
+    await ensureDirs();
+    await mkdir(workdir, { recursive: true });
+    await materialize(stitch, workdir);
+
+    const wasmCache = join(options.wasmCacheDir || wasmCacheDir(), stitch.sha256);
+    if (await fileExists(wasmCache)) {
+      const wasm = await readFile(wasmCache);
+      return {
+        ok: true,
+        wasm,
+        sha256: stitch.sha256,
+        cached: true,
+        compileMs: Date.now() - t0,
+        diagnostics: stitch.errors,
+      };
+    }
+
+    const { cmd, args } = wasmCompileCommand(workdir, compilerDbDir());
+    const compiled = await runBounded(cmd, args, { timeoutMs: 65000, job: options.job || null });
+    const compileMs = Date.now() - t0;
+    const outPath = join(workdir, 'app.wasm');
+    if (compiled.code !== 0 || !(await fileExists(outPath))) {
+      const diagnostics = [
+        ...stitch.errors,
+        ...parseDiagnostics(`${compiled.stdout}\n${compiled.stderr}`, stitch.lineMap),
+      ];
+      if (!diagnostics.length) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'compile_failed',
+          message: (compiled.stderr || compiled.stdout || `wasm compile failed (exit ${compiled.code}${compiled.signal ? ` ${compiled.signal}` : ''})`).slice(0, 4000),
+          cellId: stitch.cellIds[0] ?? null,
+          line: 1,
+          column: 1,
+          rendered: compiled.stderr || compiled.stdout || 'wasm compile failed',
+        });
+      }
+      return {
+        ok: false,
+        diagnostics,
+        compileMs,
+        cached: false,
+        error: 'compile failed',
+        stdout: compiled.stdout,
+        stderr: compiled.stderr,
+      };
+    }
+    await copyFile(outPath, wasmCache);
+    const wasm = await readFile(wasmCache);
+    return {
+      ok: true,
+      wasm,
+      sha256: stitch.sha256,
+      cached: false,
+      compileMs,
+      diagnostics: stitch.errors,
+    };
+  } finally {
+    if (ownedWork) await rm(workdir, { recursive: true, force: true });
     release();
   }
 }

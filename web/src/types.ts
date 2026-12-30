@@ -85,10 +85,16 @@ export interface NotebookMetadata {
   extra?: Record<string, unknown>;
 }
 
+export interface NotebookFile {
+  name: string;
+  content: string;
+}
+
 export interface NotebookDoc {
   schemaVersion: 1;
   kind: 'deathnote';
   metadata: NotebookMetadata;
+  files?: NotebookFile[];
   cells: NotebookCell[];
 }
 
@@ -116,6 +122,7 @@ export interface ExecuteRequest {
   mode: ExecuteMode;
   targetCellId?: string;
   cells: Array<{ id: string; type: CellType; source: string }>;
+  files?: NotebookFile[];
   timeoutMs?: number;
 }
 

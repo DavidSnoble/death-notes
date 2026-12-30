@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 
 export const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const FEATURED = ['house-prices', 'services', 'monte-carlo-pi', 'tour'];
+export const FEATURED = ['house-prices', 'csv-explorer', 'services', 'monte-carlo-pi', 'tour'];
 
 export function notebooksDir() {
   return resolve(process.env.NOTEBOOKS_DIR || './notebooks');

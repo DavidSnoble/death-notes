@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Droplet, OutboundArrow } from './Droplet';
 
 export type KernelUiStatus = 'idle' | 'running' | 'error';
+export type EngineMode = 'native' | 'wasm';
 
 export interface HeaderProps {
   gallery: boolean;
@@ -11,17 +12,24 @@ export interface HeaderProps {
   bloodVersion: string;
   busy: boolean;
   canReset: boolean;
+  engineMode: EngineMode;
+  wasmOfflineReady: boolean;
+  wasmBlockedReason: string | null;
   onToggleSidebar: () => void;
   onGallery: () => void;
   onNotebook: () => void;
   onRunAll: () => void;
   onStop: () => void;
   onRestart: () => void;
+  onCheck: () => void;
   onExportDnb: () => void;
   onExportBlood: () => void;
+  onExportHtml: () => void;
+  onExportWasm: () => void;
   onShare: () => void;
   onFork: () => void;
   onReset: () => void;
+  onEngineMode: (mode: EngineMode) => void;
 }
 
 export function Header({
@@ -32,17 +40,24 @@ export function Header({
   bloodVersion,
   busy,
   canReset,
+  engineMode,
+  wasmOfflineReady,
+  wasmBlockedReason,
   onToggleSidebar,
   onGallery,
   onNotebook,
   onRunAll,
   onStop,
   onRestart,
+  onCheck,
   onExportDnb,
   onExportBlood,
+  onExportHtml,
+  onExportWasm,
   onShare,
   onFork,
   onReset,
+  onEngineMode,
 }: HeaderProps) {
   const [exportOpen, setExportOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -74,7 +89,33 @@ export function Header({
           <span className="dn-chip-sq" />
           {kernelStatus}
         </span>
-        <span className="dn-chip">blood {bloodVersion}</span>
+        <span className="dn-chip dn-chip-ver">blood {bloodVersion}</span>
+        {!gallery && (
+          <span className="dn-engine" role="group" aria-label="execution engine">
+            <button
+              type="button"
+              className="dn-engine-chip"
+              aria-pressed={engineMode === 'native'}
+              onClick={() => onEngineMode('native')}
+            >
+              native
+            </button>
+            <button
+              type="button"
+              className="dn-engine-chip"
+              aria-pressed={engineMode === 'wasm'}
+              onClick={() => onEngineMode('wasm')}
+            >
+              wasm
+            </button>
+          </span>
+        )}
+        {!gallery && engineMode === 'wasm' && wasmOfflineReady && (
+          <span className="dn-chip">wasm · offline ready</span>
+        )}
+        {!gallery && engineMode === 'wasm' && wasmBlockedReason && (
+          <span className="dn-chip" data-state="error">{wasmBlockedReason}</span>
+        )}
       </div>
       <div className="dn-header-actions">
         <button
@@ -101,6 +142,9 @@ export function Header({
             <button type="button" className="dn-text-btn" onClick={onStop} disabled={!busy}>
               stop
             </button>
+            <button type="button" className="dn-text-btn dn-hide-sm" onClick={onCheck} disabled={busy}>
+              check
+            </button>
             <button type="button" className="dn-text-btn dn-hide-sm" onClick={onRestart}>
               restart
             </button>
@@ -112,6 +156,8 @@ export function Header({
                 <div className="dn-menu-panel">
                   <button type="button" onClick={() => { setExportOpen(false); onExportDnb(); }}>.dnb.json</button>
                   <button type="button" onClick={() => { setExportOpen(false); onExportBlood(); }}>.blood</button>
+                  <button type="button" onClick={() => { setExportOpen(false); onExportHtml(); }}>.html report</button>
+                  <button type="button" onClick={() => { setExportOpen(false); onExportWasm(); }}>.wasm (wasi)</button>
                   <button type="button" onClick={() => { setExportOpen(false); onShare(); }}>share link</button>
                   <button type="button" onClick={() => { setExportOpen(false); onFork(); }}>fork</button>
                   {canReset && (

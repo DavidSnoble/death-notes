@@ -1,5 +1,7 @@
 /* Death Notes — locked to blood-lang.org live tokens, 2026-12-29 */
 
+@import 'katex/dist/katex.min.css';
+
 @font-face { font-family: "OpenMono Kinky"; src: url("/fonts/openmono-kinky-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "OpenMono Kinky"; src: url("/fonts/openmono-kinky-400i.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: "OpenMono Kinky"; src: url("/fonts/openmono-brand-500.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
@@ -254,12 +256,12 @@ code,
 }
 
 .dn-header-title {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .dn-nb-title {
@@ -273,6 +275,7 @@ code,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 220px;
 }
 
 .dn-chip {
@@ -319,11 +322,18 @@ code,
 .dn-header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  flex: 1 1 auto;
-  min-width: 0;
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
   justify-content: flex-end;
+}
+
+@media (max-width: 1380px) {
+  .dn-app:not([data-gallery="true"]) .dn-folio,
+  .dn-app:not([data-gallery="true"]) .dn-nb-title,
+  .dn-app:not([data-gallery="true"]) .dn-chip-ver {
+    display: none;
+  }
 }
 
 .dn-text-btn {
@@ -1048,6 +1058,227 @@ code,
   max-width: min(360px, calc(100vw - 32px));
 }
 
+.dn-undo-toast {
+  right: auto;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.katex {
+  color: #f4f2ee;
+}
+
+.katex-display,
+.dn-math-display {
+  display: block;
+  text-align: center;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 8px 0;
+}
+
+.dn-md-preview .katex-display,
+.dn-output .katex-display {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.dn-engine {
+  display: inline-flex;
+  border: 1px solid var(--bs-rule-strong);
+  background: var(--bs-surface);
+}
+
+.dn-engine-chip {
+  min-height: 28px;
+  min-width: 52px;
+  padding: 2px 8px;
+  color: var(--bs-ink-2);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.dn-engine-chip[aria-pressed="true"] {
+  background: var(--bs-red);
+  color: var(--bs-ground);
+}
+
+.dn-files {
+  border: 1px solid var(--bs-rule);
+  background: var(--bs-ground);
+  margin: 0 0 14px;
+  max-width: 100%;
+}
+
+.dn-files[data-drag="true"] {
+  border-color: var(--bs-red);
+}
+
+.dn-files-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--bs-rule);
+}
+
+.dn-files-hint {
+  color: var(--bs-ink-3);
+  font-size: 12px;
+}
+
+.dn-files-body {
+  padding: 10px 12px 12px;
+}
+
+.dn-file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dn-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--bs-rule-strong);
+  background: var(--bs-surface);
+  color: var(--bs-ink-body);
+}
+
+.dn-file-chip[aria-pressed="true"] {
+  border-color: var(--bs-red);
+  color: #fff;
+}
+
+.dn-file-preview {
+  margin-top: 10px;
+}
+
+.dn-file-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.dn-file-well {
+  margin: 0;
+  padding: 10px 12px;
+  background: #050505;
+  border: 1px solid var(--bs-rule-strong);
+  color: var(--bs-code);
+  overflow-x: auto;
+  max-width: 100%;
+  white-space: pre;
+  font-size: 12px;
+}
+
+.dn-side-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 12px;
+  border-bottom: 1px solid var(--bs-rule);
+}
+
+.dn-side-tabs .dn-text-btn[aria-selected="true"] {
+  color: #fff;
+  border-bottom: 2px solid var(--bs-red);
+}
+
+.dn-outline-item {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 4px 8px;
+}
+
+.dn-outline-kind {
+  color: var(--bs-red);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dn-outline-name {
+  color: var(--bs-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dn-collapse-btn {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 4px 6px;
+}
+
+.dn-hover-doc {
+  padding: 8px 10px;
+  max-width: min(420px, calc(100vw - 24px));
+  background: #0a0a0a;
+  color: #f4f2ee;
+}
+
+.dn-hover-title {
+  color: #fff;
+}
+
+.dn-hover-detail,
+.dn-hover-info {
+  color: #c9c6c0;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.cm-foldGutter,
+.cm-editor .cm-foldGutter,
+.cm-foldGutter .cm-gutterElement {
+  background-color: #131211 !important;
+  color: #686868 !important;
+}
+
+.cm-tooltip,
+.cm-tooltip-autocomplete,
+.cm-tooltip.cm-tooltip-autocomplete {
+  background: #0a0a0a !important;
+  border: 1px solid #343230 !important;
+  color: #f4f2ee !important;
+}
+
+.cm-tooltip-autocomplete > ul {
+  background: #0a0a0a !important;
+  font-family: var(--bs-text);
+}
+
+.cm-tooltip-autocomplete > ul > li {
+  color: #e3e1dd !important;
+}
+
+.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: #dc1f3a !important;
+  color: #0a0a0a !important;
+}
+
+.cm-completionDetail {
+  color: #8a8a8a !important;
+}
+
+.cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail {
+  color: #0a0a0a !important;
+}
+
+.cm-foldPlaceholder {
+  background: #131211;
+  border: 1px solid #343230;
+  color: #8a8a8a;
+}
+
 .dn-drawer-scrim {
   display: none;
 }
@@ -1221,6 +1452,10 @@ code,
     display: none;
   }
 
+  .dn-engine {
+    display: inline-flex;
+  }
+
   .dn-nb-title {
     display: none;
   }
@@ -1252,6 +1487,14 @@ code,
 
   .dn-header-actions .dn-hide-nb-sm {
     display: none;
+  }
+
+  .dn-files-hint {
+    display: none;
+  }
+
+  .dn-cell-bar {
+    flex-wrap: wrap;
   }
 
   .dn-app:not([data-gallery="true"]) .dn-header .dn-chip[data-dn="kernel-status"] {

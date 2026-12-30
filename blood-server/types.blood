@@ -9,7 +9,11 @@ pub const MAX_TIMEOUT_MS: u64 = 60000
 pub const JOB_TTL_MS: u64 = 300000
 pub const RATE_LIMIT: u64 = 30
 pub const RATE_WINDOW_MS: u64 = 60000
-pub const PACKAGE_BLOOD: str = "Package {\n    name: \"nb\"\n    version: \"0.1.0\"\n    entry: \"notebook.main\"\n    caps: [.Stdio]\n}\n"
+pub const PACKAGE_BLOOD: str = "Package {\n    name: \"nb\"\n    version: \"0.1.0\"\n    entry: \"notebook.main\"\n    caps: [.Stdio, .Fs]\n}\n"
+pub const PACKAGE_BLOOD_WASM: str = "Package {\n    name: \"nb\"\n    version: \"0.1.0\"\n    entry: \"notebook.main\"\n    caps: [.Stdio]\n}\n"
+pub const MAX_DATA_FILES: u64 = 10
+pub const MAX_DATA_BYTES: u64 = 2097152
+pub const MAX_HTTP_BODY: u64 = 8388608
 
 pub struct Cfg {
     pub port: u16
@@ -42,6 +46,11 @@ pub struct CellIn {
     pub id: str
     pub kind: str
     pub source: str
+}
+
+pub struct DataFile {
+    pub name: str
+    pub content: str
 }
 
 pub struct Stitch {
@@ -112,6 +121,7 @@ pub struct Job {
     pub finished: bool
     pub finished_at_ms: u64
     pub cancelled: bool
+    pub pid: u64
     pub result: RunResult
 }
 
@@ -122,4 +132,16 @@ pub struct KernelState {
     pub sessions: Map<str, Session>
     pub rate: Map<str, RateBucket>
     pub busy: bool
+    pub active_job: str
+    pub active_pid: u64
+    pub cancel_requested: bool
+}
+
+pub struct WasmExport {
+    pub ok: bool
+    pub bytes: Vec<u8>
+    pub diagnostics: Vec<Diagnostic>
+    pub compile_ms: u64
+    pub cached: bool
+    pub error: str
 }

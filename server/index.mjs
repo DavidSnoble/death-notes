@@ -9,7 +9,9 @@ import {
   cancelJob,
   cancelSession,
   checkCells,
+  collectNotebookFiles,
   DEFAULT_TIMEOUT_MS,
+  exportWasm,
   getJob,
   kernelBusy,
   MAX_TIMEOUT_MS,
@@ -204,6 +206,7 @@ async function runJob(job, body) {
   try {
     const result = await runNotebook({
       cells: body.cells,
+      files: body.files,
       mode: body.mode || 'all',
       targetCellId: body.targetCellId,
       timeoutMs: body.timeoutMs ?? DEFAULT_TIMEOUT_MS,
@@ -365,25 +368,61 @@ async function handleApi(req, res, url, opts) {
     }
   }
 
-  if (req.method === 'POST' && (urlPath === '/api/check' || urlPath === '/api/execute' || urlPath === '/api/cancel' || urlPath === '/api/restart')) {
+  if (req.method === 'POST' && (urlPath === '/api/check' || urlPath === '/api/execute' || urlPath === '/api/cancel' || urlPath === '/api/restart' || urlPath === '/api/export-wasm')) {
     if (!allowRate(clientIp(req))) {
       return sendJson(res, 429, { ok: false, error: 'rate_limited', message: 'Too many requests' });
     }
   }
 
   if (req.method === 'POST' && urlPath === '/api/check') {
-    const body = await readBody(req);
+    const body = await readBody(req, 3_000_000);
+    if (body.files != null) {
+      const packed = collectNotebookFiles({ files: body.files });
+      if (!packed.ok) return sendJson(res, 400, { ok: false, error: 'invalid_files', message: packed.error });
+    }
     const result = await checkCells({
       sessionId: body.sessionId,
       cells: body.cells || [],
+      files: body.files,
       targetCellId: body.targetCellId,
       mode: body.targetCellId ? 'cell' : 'all',
     });
     return sendJson(res, 200, { ok: result.ok, diagnostics: result.diagnostics });
   }
 
+  if (req.method === 'POST' && urlPath === '/api/export-wasm') {
+    const body = await readBody(req, 3_000_000);
+    const result = await exportWasm({
+      cells: body.cells || [],
+      mode: body.mode || 'all',
+      targetCellId: body.targetCellId,
+    });
+    if (!result.ok) {
+      return sendJson(res, 422, {
+        ok: false,
+        error: 'compile_failed',
+        diagnostics: result.diagnostics || [],
+      });
+    }
+    const wasm = Buffer.isBuffer(result.wasm) ? result.wasm : Buffer.from(result.wasm);
+    res.writeHead(200, {
+      'Content-Type': 'application/wasm',
+      'Content-Length': wasm.length,
+      'Content-Disposition': 'attachment; filename="death-note.wasm"',
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+      'X-DeathNotes-Cached': result.cached ? 'true' : 'false',
+      'X-DeathNotes-Compile-Ms': String(result.compileMs ?? 0),
+    });
+    return res.end(wasm);
+  }
+
   if (req.method === 'POST' && urlPath === '/api/execute') {
-    const body = await readBody(req);
+    const body = await readBody(req, 3_000_000);
+    if (body.files != null) {
+      const packed = collectNotebookFiles({ files: body.files });
+      if (!packed.ok) return sendJson(res, 400, { ok: false, error: 'invalid_files', message: packed.error });
+    }
     const sessionId = body.sessionId || newSessionId();
     const session = sessions.get(sessionId) || { sessionId, running: null, execCount: 0 };
     sessions.set(sessionId, session);

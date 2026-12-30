@@ -11,6 +11,14 @@ export const PACKAGE_BLOOD = `Package {
     name: "nb"
     version: "0.1.0"
     entry: "notebook.main"
+    caps: [.Stdio, .Fs]
+}
+`;
+
+export const PACKAGE_BLOOD_WASI = `Package {
+    name: "nb"
+    version: "0.1.0"
+    entry: "notebook.main"
     caps: [.Stdio]
 }
 `;
@@ -261,6 +269,8 @@ export function stitchNotebook(cells, options = {}) {
   const preludeSource = options.preludeSource ?? loadPrelude();
   const mode = options.mode ?? 'all';
   const targetCellId = options.targetCellId;
+  const wasi = options.wasi === true || options.target === 'wasm32-wasip1';
+  const mainNeeds = wasi ? 'std.sys.Stdio' : 'std.sys.Stdio, std.sys.Fs';
   const selected = selectCells(cells, mode, targetCellId);
   const errors = [];
   const hoisted = [];
@@ -291,7 +301,7 @@ export function stitchNotebook(cells, options = {}) {
   emitLine(
     lines,
     lineMap,
-    'pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {',
+    `pub fn main() -> u8 needs { ${mainNeeds} } fails { std.sys.IoError } {`,
     null,
     null,
   );
@@ -324,7 +334,7 @@ export function stitchNotebook(cells, options = {}) {
 
   const mainBlood = `${lines.join('\n')}\n`;
   const dnBlood = preludeSource.endsWith('\n') ? preludeSource : `${preludeSource}\n`;
-  const packageBlood = PACKAGE_BLOOD;
+  const packageBlood = wasi ? PACKAGE_BLOOD_WASI : PACKAGE_BLOOD;
   const sha256 = hashSources(packageBlood, dnBlood, mainBlood);
   const fatal = errors.filter((e) => e.severity === 'error');
 

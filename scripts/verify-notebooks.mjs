@@ -585,10 +585,11 @@ async function invokeRunner(runner, doc, opts) {
     source: cell.source ?? '',
   }));
 
+  const files = Array.isArray(doc.files) ? doc.files : [];
   const attempts = [
-    ['options-object', () => runner.fn({ cells, timeoutMs: opts.timeoutMs, mode: 'all', notebook: doc, doc })],
-    ['options-object-bare', () => runner.fn({ cells, timeoutMs: opts.timeoutMs, mode: 'all' })],
-    ['positional', () => runner.fn(cells, { timeoutMs: opts.timeoutMs, mode: 'all', notebook: doc })],
+    ['options-object', () => runner.fn({ cells, files, timeoutMs: opts.timeoutMs, mode: 'all', notebook: doc, doc })],
+    ['options-object-bare', () => runner.fn({ cells, files, timeoutMs: opts.timeoutMs, mode: 'all' })],
+    ['positional', () => runner.fn(cells, { files, timeoutMs: opts.timeoutMs, mode: 'all', notebook: doc })],
     ['document', () => runner.fn(doc, { timeoutMs: opts.timeoutMs })],
   ];
 
@@ -652,11 +653,12 @@ function assessRun(normalized, expectedCellIds) {
 async function invokeHttp(baseUrl, doc, opts) {
   const sessionId = `s_verify_${Date.now().toString(36)}`;
   const cells = doc.cells.map((cell) => ({ id: cell.id, type: cell.type, source: cell.source ?? '' }));
+  const files = Array.isArray(doc.files) ? doc.files : [];
   const url = `${baseUrl.replace(/\/$/, '')}/api/execute?wait=1`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ sessionId, mode: 'all', cells, timeoutMs: opts.timeoutMs }),
+    body: JSON.stringify({ sessionId, mode: 'all', cells, files, timeoutMs: opts.timeoutMs }),
     signal: AbortSignal.timeout(opts.timeoutMs + 15_000),
   });
   if (!res.ok) {

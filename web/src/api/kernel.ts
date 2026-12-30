@@ -12,10 +12,12 @@ import type {
   CellDoneEvent,
   CellOutput,
   Diagnostic,
+  ExecuteMode,
   ExecuteRequest,
   HealthResponse,
   KernelEventHandlers,
   NotebookDoc,
+  NotebookFile,
   NotebookSummary,
 } from '../types';
 import { parseNotebook } from '../format/dnb';
@@ -159,6 +161,7 @@ export async function checkNotebook(req: {
   sessionId: string;
   cells: ExecuteRequest['cells'];
   targetCellId?: string;
+  files?: NotebookFile[];
 }): Promise<{ ok: boolean; diagnostics: Diagnostic[] }> {
   const body = await requestJson('/api/check', {
     method: 'POST',
@@ -166,6 +169,7 @@ export async function checkNotebook(req: {
       sessionId: req.sessionId,
       cells: req.cells,
       ...(req.targetCellId ? { targetCellId: req.targetCellId } : {}),
+      ...(req.files && req.files.length > 0 ? { files: req.files } : {}),
     }),
   });
   const record = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
@@ -186,6 +190,103 @@ export async function cancelJob(sessionId: string, jobId?: string): Promise<void
     method: 'POST',
     body: JSON.stringify(jobId ? { sessionId, jobId } : { sessionId }),
   });
+}
+
+/* ------------------------------------------------------------------ *
+ * wasm export
+ * ------------------------------------------------------------------ */
+
+export interface CompileToWasmRequest {
+  cells: ExecuteRequest['cells'];
+  mode?: ExecuteMode;
+  targetCellId?: string;
+  files?: NotebookFile[];
+}
+
+export type CompileToWasmResult =
+  | { ok: true; bytes: Uint8Array; cached: boolean; compileMs: number }
+  | { ok: false; diagnostics: Diagnostic[]; message: string };
+
+function diagnosticsFromBody(body: unknown): Diagnostic[] {
+  if (typeof body !== 'object' || body === null) return [];
+  const list = (body as Record<string, unknown>).diagnostics;
+  if (!Array.isArray(list)) return [];
+  const out: Diagnostic[] = [];
+  for (const entry of list) {
+    if (!isDiagnostic(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    out.push({
+      severity: record.severity === 'warning' ? 'warning' : 'error',
+      code: str(record.code, 'error'),
+      message: str(record.message),
+      cellId: typeof record.cellId === 'string' ? record.cellId : null,
+      line: num(record.line, 1),
+      column: num(record.column, 1),
+      ...(typeof record.endLine === 'number' ? { endLine: record.endLine } : {}),
+      ...(typeof record.endColumn === 'number' ? { endColumn: record.endColumn } : {}),
+      rendered: str(record.rendered, str(record.message)),
+    });
+  }
+  return out;
+}
+
+/**
+ * Compile the stitched notebook to a `wasm32-wasip1` module.
+ *
+ * `POST /api/export-wasm` answers with raw `application/wasm` bytes on success
+ * (plus `X-DN-Cached` / `X-DN-Compile-Ms` headers) and a JSON body with mapped
+ * diagnostics on failure. A compile failure is a normal result, not a throw: the
+ * caller wants the diagnostics to render as cell-local squiggles.
+ */
+export async function compileToWasm(req: CompileToWasmRequest): Promise<CompileToWasmResult> {
+  const payload = {
+    cells: req.cells,
+    ...(req.mode ? { mode: req.mode } : {}),
+    ...(req.targetCellId ? { targetCellId: req.targetCellId } : {}),
+    ...(req.files && req.files.length > 0 ? { files: req.files } : {}),
+  };
+
+  let response: Response;
+  try {
+    response = await fetch(url('/api/export-wasm'), {
+      method: 'POST',
+      headers: { Accept: 'application/wasm, application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      credentials: 'same-origin',
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new KernelApiError(0, 'network_error', `Cannot reach the kernel: ${detail}`);
+  }
+
+  if (response.ok) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length === 0) {
+      return { ok: false, diagnostics: [], message: 'The kernel returned an empty wasm module.' };
+    }
+    // Accept both header spellings: `X-DN-*` (short) and `X-DeathNotes-*`
+    // (what server/index.mjs sends today).
+    const cachedHeader = response.headers.get('X-DN-Cached') ?? response.headers.get('X-DeathNotes-Cached');
+    const compileHeader =
+      response.headers.get('X-DN-Compile-Ms') ?? response.headers.get('X-DeathNotes-Compile-Ms');
+    const compileMs = compileHeader !== null && Number.isFinite(Number(compileHeader)) ? Number(compileHeader) : 0;
+    return {
+      ok: true,
+      bytes,
+      cached: cachedHeader === '1' || cachedHeader === 'true',
+      compileMs,
+    };
+  }
+
+  const body = await readJson(response);
+  const diagnostics = diagnosticsFromBody(body);
+  const fallback =
+    response.status === 404
+      ? 'This kernel build cannot export WebAssembly yet.'
+      : `Wasm compilation failed (${response.status}).`;
+  const record = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
+  const message = typeof record.message === 'string' && record.message ? record.message : fallback;
+  return { ok: false, diagnostics, message };
 }
 
 /** Drop session state; resolves with the new session id. */
@@ -263,6 +364,7 @@ export async function executeNotebook(
     mode: req.mode,
     ...(req.targetCellId ? { targetCellId: req.targetCellId } : {}),
     cells: req.cells,
+    ...(req.files && req.files.length > 0 ? { files: req.files } : {}),
     timeoutMs: Math.min(Math.max(req.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1000), MAX_TIMEOUT_MS),
   };
 

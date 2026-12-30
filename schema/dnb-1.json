@@ -3,7 +3,7 @@
   "$id": "https://deathnotes.dsnoble.com/schema/dnb-1.json",
   "title": "Death Notes notebook",
   "description": "Normative schema for Death Notes notebook documents (.dnb.json, schemaVersion 1). A Death Notes notebook is an ordered list of Markdown and Blood code cells. Code cells are stitched cumulatively by the kernel and executed inside a two-phase bwrap sandbox. See https://deathnotes.dsnoble.com and https://blood-lang.org.",
-  "$comment": "Constraints that JSON Schema cannot express, and that readers MUST enforce: (1) cell ids are unique within a notebook; (2) exactly one cell may not declare `fn main` — the kernel synthesizes `pub fn main` and a user-declared main is a cell-local error; (3) metadata.slug is unique within a curated catalog; (4) readers reject schemaVersion > 1 with an explicit error rather than silently degrading; (5) writers omit keys at their default (outputs: [], executionCount: null, durationMs: null, status: \"idle\", empty tags) and serialize source as one JSON string, never a string array.",
+  "$comment": "Constraints that JSON Schema cannot express, and that readers MUST enforce: (1) cell ids are unique within a notebook; (2) exactly one cell may not declare `fn main` — the kernel synthesizes `pub fn main` and a user-declared main is a cell-local error; (3) metadata.slug is unique within a curated catalog; (4) readers reject schemaVersion > 1 with an explicit error rather than silently degrading; (5) writers omit keys at their default (outputs: [], executionCount: null, durationMs: null, status: \"idle\", empty tags, empty files) and serialize source as one JSON string, never a string array; (6) `files` names are unique within a notebook, and the total UTF-8 size of all `content` values must not exceed 2097152 bytes.",
   "type": "object",
   "required": ["schemaVersion", "kind", "metadata", "cells"],
   "additionalProperties": true,
@@ -17,6 +17,12 @@
       "description": "Document discriminator. Distinguishes a notebook from arbitrary JSON that happens to parse."
     },
     "metadata": { "$ref": "#/$defs/metadata" },
+    "files": {
+      "type": "array",
+      "description": "Optional read-only data files attached to the notebook. Each file is mounted at /work/data/<name> in the execution sandbox and read from Blood with dn_read_data(\"<name>\")?. They are document source, not runtime state: writers persist them in both source and session mode, and omit the key entirely when the list is empty.",
+      "maxItems": 10,
+      "items": { "$ref": "#/$defs/dataFile" }
+    },
     "cells": {
       "type": "array",
       "description": "Ordered cells. Execution order is array order; a cell may reference definitions from earlier cells only.",
@@ -26,6 +32,27 @@
     }
   },
   "$defs": {
+    "dataFile": {
+      "type": "object",
+      "description": "One attached data file. The name is a single path segment mounted read-only at /work/data/<name>; the content is text (CSV, JSON, TSV, TXT).",
+      "required": ["name", "content"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Single path segment, no directory separators. The leading character may not be a dot, and \".\" / \"..\" are rejected, so a name can never escape /work/data.",
+          "pattern": "^[A-Za-z0-9._-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "not": { "enum": [".", ".."] }
+        },
+        "content": {
+          "type": "string",
+          "description": "File body as text. Readers cap the total across all files at 2 MiB (2097152 UTF-8 bytes) and reject the notebook if it is exceeded.",
+          "maxLength": 1000000
+        }
+      }
+    },
     "slug": {
       "type": "string",
       "description": "URL-safe identifier, lowercase ASCII, hyphen-separated. Also the :slug path parameter of GET /api/notebooks/:slug and the filename stem of the curated .dnb.json.",

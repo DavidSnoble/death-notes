@@ -262,4 +262,32 @@ export const bloodEditorTheme = EditorView.theme({
   '.cm-lint-marker-error': {
     content: 'none',
   },
+  '.cm-foldGutter': {
+    backgroundColor: '#131211',
+    color: '#686868',
+  },
+  '.cm-foldGutter .cm-gutterElement': {
+    backgroundColor: '#131211',
+    color: '#686868',
+  },
+  '.cm-tooltip': {
+    backgroundColor: '#0a0a0a',
+    border: '1px solid #343230',
+    color: '#f4f2ee',
+  },
+  '.cm-tooltip-autocomplete': {
+    backgroundColor: '#0a0a0a',
+    border: '1px solid #343230',
+  },
+  '.cm-tooltip-autocomplete > ul': {
+    backgroundColor: '#0a0a0a',
+    fontFamily: 'inherit',
+  },
+  '.cm-tooltip-autocomplete > ul > li': {
+    color: '#e3e1dd',
+  },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+    backgroundColor: '#dc1f3a',
+    color: '#0a0a0a',
+  },
 }, { dark: true });

@@ -11,6 +11,8 @@ import {
   checkCells,
   execCommand,
   compileCommand,
+  exportWasm,
+  collectNotebookFiles,
 } from '../runner.mjs';
 import { createServer } from '../index.mjs';
 import { listNotebooks, loadNotebook } from '../notebooks.mjs';
@@ -55,7 +57,12 @@ describe('stitcher', () => {
     assert.match(st.mainBlood, /pub fn manhattan/);
     assert.match(st.mainBlood, /__DN_CELL_START_c_a__/);
     assert.match(st.mainBlood, /\/\/ @dnb-cell:c_a/);
-    assert.match(st.mainBlood, /pub fn main\(\) -> u8 needs \{ std.sys.Stdio \}/);
+    assert.match(st.mainBlood, /pub fn main\(\) -> u8 needs \{ std.sys.Stdio, std.sys.Fs \}/);
+    assert.match(st.packageBlood, /caps: \[\.Stdio, \.Fs\]/);
+    const wasi = stitchNotebook(cells, { preludeSource: PRELUDE, mode: 'all', wasi: true });
+    assert.match(wasi.mainBlood, /pub fn main\(\) -> u8 needs \{ std.sys.Stdio \}/);
+    assert.match(wasi.packageBlood, /caps: \[\.Stdio\]/);
+    assert.match(PRELUDE, /priv fn dn_read_data\(name: str\) -> str needs \{ std.sys.Fs \} fails \{ std.sys.IoError \}/);
     assert.equal(st.errors.some((e) => e.code === 'reserved_main' && e.cellId === 'c_b'), true);
     assert.equal(st.errors.some((e) => e.code === 'stripped_namespace'), true);
     const mapped = Object.values(st.lineMap).find((m) => m.cellId === 'c_a' && m.kind === 'item');
@@ -265,6 +272,53 @@ describe('sandbox runner', () => {
       await rm(execdir, { recursive: true, force: true });
     }
   });
+
+  it('mounts notebook files read-only at /work/data and reads them with dn_read_data', async () => {
+    const packed = collectNotebookFiles({
+      files: [{ name: 'cities.csv', content: 'city,n\nAustin,1\n' }],
+    });
+    assert.equal(packed.ok, true);
+    const bad = collectNotebookFiles({ files: [{ name: '../etc/passwd', content: 'x' }] });
+    assert.equal(bad.ok, false);
+
+    const cells = [
+      {
+        id: 'c_readcsv',
+        type: 'code',
+        source: 'let raw = dn_read_data("cities.csv")?\nstd.sys.Stdio.write_out(raw)?\n',
+      },
+    ];
+    const result = await runNotebookSync({
+      cells,
+      files: [{ name: 'cities.csv', content: 'city,n\nAustin,1\n' }],
+      mode: 'all',
+      timeoutMs: 10000,
+    });
+    assert.equal(result.ok, true, result.stderr || result.error || JSON.stringify(result.diagnostics));
+    assert.match(result.stdout, /Austin,1/);
+
+    const fromDoc = await runNotebookSync({
+      cells,
+      notebook: { cells, files: [{ name: 'cities.csv', content: 'city,n\nAustin,1\n' }] },
+      mode: 'all',
+      timeoutMs: 10000,
+    });
+    assert.equal(fromDoc.ok, true, fromDoc.stderr || fromDoc.error || JSON.stringify(fromDoc.diagnostics));
+    assert.match(fromDoc.stdout, /Austin,1/);
+  });
+
+  it('compiles a Stdio-only notebook to wasm32-wasip1', async () => {
+    const result = await exportWasm({ cells: cellsHello(), mode: 'all' });
+    assert.equal(result.ok, true, result.stderr || result.error || JSON.stringify(result.diagnostics));
+    assert.ok(result.wasm && result.wasm.length > 8);
+    assert.equal(result.wasm[0], 0x00);
+    assert.equal(result.wasm[1], 0x61);
+    assert.equal(result.wasm[2], 0x73);
+    assert.equal(result.wasm[3], 0x6d);
+    const cached = await exportWasm({ cells: cellsHello(), mode: 'all' });
+    assert.equal(cached.ok, true);
+    assert.equal(cached.cached, true);
+  });
 });
 
 describe('http kernel', () => {
@@ -427,6 +481,54 @@ describe('http kernel', () => {
     const rj = JSON.parse(restarted.text);
     assert.equal(rj.ok, true);
     assert.match(rj.sessionId, /^s_/);
+  });
+
+  it('executes with attached files and exports wasm', async () => {
+    const waited = await req('/api/execute?wait=1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 's_fileswait',
+        mode: 'all',
+        timeoutMs: 10000,
+        files: [{ name: 'note.txt', content: 'hello-data\n' }],
+        cells: [
+          {
+            id: 'c_readnote',
+            type: 'code',
+            source: 'let raw = dn_read_data("note.txt")?\nstd.sys.Stdio.write_out(raw)?\n',
+          },
+        ],
+      }),
+    });
+    assert.equal(waited.res.status, 200);
+    const wr = JSON.parse(waited.text);
+    assert.equal(wr.ok, true, waited.text);
+    assert.match(JSON.stringify(wr.cellResults), /hello-data/);
+
+    const wasm = await req('/api/export-wasm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cells: cellsHello(), mode: 'all' }),
+    });
+    assert.equal(wasm.res.status, 200, wasm.text.slice(0, 400));
+    assert.equal(wasm.res.headers.get('content-type'), 'application/wasm');
+    assert.equal(wasm.buf[0], 0x00);
+    assert.equal(wasm.buf[1], 0x61);
+    assert.equal(wasm.buf[2], 0x73);
+    assert.equal(wasm.buf[3], 0x6d);
+
+    const bad = await req('/api/export-wasm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cells: [{ id: 'c_badwasm', type: 'code', source: 'let x = missing_name\n' }],
+      }),
+    });
+    assert.equal(bad.res.status, 422);
+    const bj = JSON.parse(bad.text);
+    assert.equal(bj.ok, false);
+    assert.ok(Array.isArray(bj.diagnostics));
   });
 });
 
